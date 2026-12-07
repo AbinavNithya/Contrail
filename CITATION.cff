@@ -4,7 +4,9 @@ type: software
 title: "Contrail: never lose the flow of a sentence"
 abstract: "A Chrome extension in which a local language model writes ahead of the caret, grounded in a tab group of sources, steered with Spaceship IDE's knob, attention pins and dials."
 authors:
-  - alias: Abinav Senthilkumar Nithya
+  - given-names: Abinav
+  - family-names: Senthilkumar Nithya
+  - alias: AbinavNithya
 version: 0.2.2
 date-released: 2026-12-07
 license: MIT
