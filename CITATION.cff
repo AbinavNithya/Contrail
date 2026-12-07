@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you build on Contrail, please cite it as below, and cite Spaceship IDE, which its design comes from."
+type: software
+title: "Contrail: never lose the flow of a sentence"
+abstract: "A Chrome extension in which a local language model writes ahead of the caret, grounded in a tab group of sources, steered with Spaceship IDE's knob, attention pins and dials."
+authors:
+  - alias: Abinav Senthilkumar Nithya
+version: 0.2.2
+date-released: 2026-12-07
+license: MIT
+keywords:
+  - writing assistant
+  - local language models
+  - steerable generation
+  - chrome extension
+references:
+  - type: software
+    title: "Spaceship IDE: Steer Your Ideas in Realtime, Space Pilot Style"
+    authors:
+      - family-names: Sun
+        given-names: Chuanqi
+        affiliation: "MIT Media Lab"
+    repository-code: "https://github.com/chuanqisun/spaceship"
+    url: "https://chuanqisun.github.io/spaceship/"
+    date-released: 2026-11-16
+    license: MIT

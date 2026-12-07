@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Contrail</title>
+    <link rel="icon" href="icons/icon-32.png" />
+  </head>
+  <body>
+    <div id="app">
+      <aside id="rail" aria-label="context">
+        <details class="block" id="context-block" open>
+          <summary><h2>context</h2><small id="context-summary">no group</small></summary>
+          <label class="group-picker">
+            <span>follow</span>
+            <select id="group-select" aria-label="tab group to follow"></select>
+          </label>
+          <p class="hint" id="group-hint" hidden></p>
+          <ol id="sources" class="rows"></ol>
+        </details>
+        <details class="block" id="focus-block" open>
+          <summary><h2>in focus</h2><small id="focus-summary">·</small></summary>
+          <ol id="passages" class="rows"></ol>
+          <p class="hint" id="focus-hint">Passages your paragraph pulls in from the context. Click one to pin it.</p>
+        </details>
+        <details class="block" id="pins-block" open>
+          <summary><h2>pinned</h2><small id="pins-summary">0</small></summary>
+          <ol id="pins" class="rows"></ol>
+          <p class="hint" id="pins-hint">Select words and press <kbd>Alt</kbd><kbd>P</kbd>, or right-click a selection on any page. Pinned text stays in the model's attention.</p>
+        </details>
+      </aside>
+
+      <main id="paper">
+        <p id="notice" role="status" hidden></p>
+        <div id="sheet">
+          <div id="mirror" aria-hidden="true"></div>
+          <textarea
+            id="draft"
+            spellcheck="true"
+            aria-label="your draft"
+            placeholder="Start writing. Pause, and Contrail writes ahead of you.&#10;Drag the knob to take words · Tab takes all · Esc dismisses."
+          ></textarea>
+          <button
+            id="knob"
+            class="knob"
+            type="button"
+            tabindex="-1"
+            hidden
+            aria-label="drag forward to take words, drag back to rewrite, double click for another take, double click and hold to add a dial"
+          ></button>
+          <button id="pin-chip" type="button" tabindex="-1" hidden>pin <kbd>Alt</kbd><kbd>P</kbd></button>
+        </div>
+      </main>
+
+      <aside id="steer" aria-label="steering">
+        <details class="block" id="steer-block" open>
+          <summary><h2>steer</h2><button id="add-dial-button" type="button" aria-label="add a dial">+ dial</button></summary>
+          <ol id="dials"></ol>
+          <p class="hint" id="dials-hint">Double-click and hold the knob, or press + dial, to steer what comes next.</p>
+        </details>
+        <details class="block" id="keys-block">
+          <summary><h2>keys</h2><small>?</small></summary>
+          <dl class="keys">
+            <dt><kbd>Tab</kbd></dt>
+            <dd>take the whole suggestion, or ask for one</dd>
+            <dt><kbd>Alt</kbd><kbd>→</kbd></dt>
+            <dd>take one word</dd>
+            <dt><kbd>Alt</kbd><kbd>←</kbd></dt>
+            <dd>rewind a word and rewrite from there</dd>
+            <dt><kbd>Alt</kbd><kbd>]</kbd> <kbd>Alt</kbd><kbd>[</kbd></dt>
+            <dd>next / previous take</dd>
+            <dt><kbd>Alt</kbd><kbd>\</kbd></dt>
+            <dd>suggest here, even mid-paragraph</dd>
+            <dt><kbd>Alt</kbd><kbd>P</kbd></dt>
+            <dd>pin the selection</dd>
+            <dt><kbd>Esc</kbd></dt>
+            <dd>dismiss</dd>
+          </dl>
+        </details>
+      </aside>
+    </div>
+
+    <svg id="fan" aria-hidden="true" hidden></svg>
+    <div id="cursor" aria-hidden="true"><i class="v"></i><i class="h"></i></div>
+
+    <footer id="tray">
+      <button id="mode-toggle" type="button" aria-pressed="false" aria-label="flight mode">mode<b>sim</b></button>
+      <output id="status" aria-live="off"></output>
+      <button id="sound-toggle" type="button" aria-pressed="true" aria-label="sound">♪<b>on</b></button>
+      <button id="save-button" type="button" aria-label="download the draft as markdown">save</button>
+      <button id="settings-button" type="button" aria-label="settings">set</button>
+      <button id="expand-button" type="button" aria-label="open in a tab">tab</button>
+    </footer>
+
+    <dialog id="launch" aria-labelledby="launch-title" closedby="any">
+      <form method="dialog" autocomplete="off">
+        <h2 id="launch-title">launch</h2>
+        <p class="note">
+          Lift off from the simulator: run a language model on this computer's graphics card. Your draft and your context never leave the browser.
+        </p>
+        <fieldset class="engines">
+          <legend>engine</legend>
+          <label><input type="radio" name="engine" value="webllm" checked /> WebLLM <small>open models on your GPU</small></label>
+          <label><input type="radio" name="engine" value="builtin" /> Chrome built-in <small id="builtin-note">Gemini Nano</small></label>
+        </fieldset>
+        <label class="field">model <select name="model"></select></label>
+        <p class="note" id="gpu-note">checking the GPU…</p>
+        <label class="field stacked"
+          >voice
+          <textarea
+            name="voice"
+            rows="5"
+            placeholder="Paste a few paragraphs you've written yourself. Suggestions copy their rhythm, vocabulary and quirks."
+          ></textarea>
+        </label>
+        <label class="field">group <input name="followTitle" type="text" spellcheck="false" /></label>
+        <label class="field">ahead <input name="lookahead" type="range" min="8" max="80" step="4" /><output name="lookaheadOut"></output></label>
+        <label class="field">pause <input name="delay" type="range" min="200" max="2000" step="50" /><output name="delayOut"></output></label>
+        <label class="check"><input name="anywhere" type="checkbox" /> suggest mid-paragraph too, not only at the end of one</label>
+        <p class="actions">
+          <button type="button" value="cancel" data-close>abort</button>
+          <button value="sim">save · stay in sim</button>
+          <button value="launch" class="primary">launch</button>
+        </p>
+      </form>
+    </dialog>
+
+    <dialog id="add-dial" aria-labelledby="add-dial-title" closedby="any">
+      <form method="dialog" autocomplete="off">
+        <h2 id="add-dial-title">add a dial</h2>
+        <p class="note">Each dial leans the words ahead toward one of its two ends.</p>
+        <div class="presets" id="dial-presets"></div>
+        <p class="note">Or name your own two ends:</p>
+        <label class="field">name <input name="name" placeholder="voice" /></label>
+        <label class="field">left <input name="left" placeholder="academic" /></label>
+        <label class="field">right <input name="right" placeholder="conversational" /></label>
+        <p class="actions">
+          <button type="button" data-close>abort</button>
+          <button value="custom" class="primary">add</button>
+        </p>
+      </form>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

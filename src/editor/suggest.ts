@@ -1,0 +1,396 @@
+import { wordCount } from "../context/words.ts"
+import { createCleaner } from "../llm/cleanup.ts"
+import type { Engine, GenerateRequest } from "../llm/types.ts"
+import type { Settings } from "../shared/store.ts"
+
+export type SuggestState = {
+  /** The words ahead, as text. */
+  ghost: string
+  tokens: string[]
+  /** How many leading tokens are whole words that can be taken; while streaming, the last may still be growing. */
+  ready: number
+  taken: number
+  /** The caret the words ahead continue from, or -1 when there are none. */
+  anchor: number
+  rewindFrom?: number
+  marking: boolean
+  generating: boolean
+  /** Tokens per second of the last stream. */
+  rate: number
+  /** When the current stream started (performance.now()), or 0 when none runs. */
+  since: number
+  take: { index: number; count: number }
+}
+
+type Deps = {
+  draft: HTMLTextAreaElement
+  /** Undefined while a model loads. */
+  engine(): Engine | undefined
+  request(prefix: string, suffix: string, words: number, variation: number): GenerateRequest
+  settings(): Settings
+  onChange(): void
+  onError(message: string): void
+  onTake(words: number): void
+  /** A stream ended normally but left nothing to show; `raw` is what the model sent. */
+  onEmpty(raw: string): void
+}
+
+const tokensOf = (text: string) => text.match(/\s*\S+/g) ?? []
+
+/**
+ * Keeps words written ahead of the caret. A pause starts a stream; typing that matches the words ahead eats into them,
+ * any other edit drops them; taking words (by knob, Tab or Alt+→) inserts them and tops the buffer back up, so the
+ * model keeps writing as long as you keep taking. Rewinding marks a span of the draft and writes an alternative to it.
+ */
+export function createSuggest(deps: Deps) {
+  const { draft } = deps
+  let ghost = ""
+  let anchor = -1
+  let rewindFrom: number | undefined
+  /** A span marked by dragging the knob back, shown struck through until the drag ends. */
+  let marked: number | undefined
+  let taken = 0
+  let generating = false
+  let rate = 0
+  let since = 0
+  let run: { id: number; controller: AbortController } | undefined
+  let runs = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let isAccepting = false
+  let consuming = ""
+  /** Alternative takes written for the same spot, to flip through. */
+  let takes = { key: "", list: [] as string[], index: 0 }
+
+  draft.addEventListener("beforeinput", (event) => {
+    consuming = ""
+    if (isAccepting || !ghost) return
+    const caret = draft.selectionStart
+    if (event.inputType === "insertText" && event.data && rewindFrom === undefined && caret === draft.selectionEnd && caret === anchor && ghost.startsWith(event.data)) {
+      consuming = event.data
+    }
+  })
+
+  draft.addEventListener("input", () => {
+    if (isAccepting) return
+    if (consuming) {
+      ghost = ghost.slice(consuming.length)
+      anchor += consuming.length
+      consuming = ""
+      taken = 0
+      if (!ghost.trim() && !generating) {
+        reset()
+        schedule()
+      }
+      deps.onChange()
+      return
+    }
+    clear()
+    schedule()
+  })
+
+  document.addEventListener("selectionchange", () => {
+    if (isAccepting || document.activeElement !== draft) return
+    const caret = draft.selectionStart
+    const isCollapsed = caret === draft.selectionEnd
+    const hasSuggestion = ghost !== "" || generating || rewindFrom !== undefined
+    if (hasSuggestion && (!isCollapsed || caret !== anchor)) clear()
+    if (isCollapsed && !ghost && !generating) schedule()
+  })
+
+  draft.addEventListener("keydown", (event) => {
+    const hasGhost = ghost.trim() !== ""
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey
+    if (event.key === "Tab" && plain && !event.shiftKey) {
+      event.preventDefault()
+      if (hasGhost) take(readyCount())
+      else start(true)
+      return
+    }
+    if (event.key === "Escape" && (hasGhost || generating || rewindFrom !== undefined)) {
+      event.preventDefault()
+      clear()
+      return
+    }
+    if (!event.altKey || event.ctrlKey || event.metaKey) return
+    const actions: Record<string, () => void> = {
+      ArrowRight: () => hasGhost && take(1),
+      ArrowLeft: () => rewindWord(),
+      BracketRight: () => cycle(1),
+      BracketLeft: () => cycle(-1),
+      Backslash: () => start(true),
+    }
+    const action = actions[event.code]
+    if (!action) return
+    event.preventDefault()
+    action()
+  })
+
+  function schedule(force = false) {
+    clearTimeout(timer)
+    if (!force && !canSuggestHere()) return
+    timer = setTimeout(() => start(force), force ? 0 : deps.settings().delay)
+  }
+
+  function canSuggestHere() {
+    if (document.activeElement !== draft || draft.selectionStart !== draft.selectionEnd) return false
+    const text = draft.value
+    const caret = draft.selectionStart
+    if (!text.trim()) return false
+    const isParagraphEnd = caret === text.length || text[caret] === "\n"
+    return isParagraphEnd || deps.settings().anywhere
+  }
+
+  /** Writes ahead from the caret (or from a rewound span). `force` ignores where the caret is. */
+  function start(force = false) {
+    if (!deps.engine() || draft.selectionStart !== draft.selectionEnd) return
+    if (!force && !canSuggestHere()) return
+    stop()
+    if (anchor !== draft.selectionStart) rewindFrom = undefined
+    anchor = draft.selectionStart
+    ghost = ""
+    taken = 0
+    marked = undefined
+    if (takes.key !== keyHere()) takes = { key: keyHere(), list: [], index: 0 }
+    takes.index = takes.list.length
+    generate("fresh")
+  }
+
+  function generate(kind: "fresh" | "topup") {
+    const engine = deps.engine()
+    if (!engine) return
+    const text = draft.value
+    const from = rewindFrom ?? anchor
+    const prefix = text.slice(0, from) + (kind === "topup" ? ghost : "")
+    const suffix = text.slice(anchor)
+    const target = deps.settings().lookahead
+    const want = Math.max(8, target - (kind === "topup" ? wordCount(ghost) : 0))
+    const request = deps.request(prefix, suffix, want, kind === "fresh" ? takes.index : 0)
+    const limit = (request.words ?? want) + (kind === "topup" ? wordCount(ghost) : 0)
+    const controller = new AbortController()
+    const id = ++runs
+    run = { id, controller }
+    generating = true
+    since = performance.now()
+    deps.onChange()
+
+    void (async () => {
+      const cleaner = createCleaner(prefix)
+      const startedAt = performance.now()
+      let deltas = 0
+      let isCut = false
+      try {
+        for await (const delta of engine.stream(request, controller.signal)) {
+          if (run?.id !== id) return
+          deltas++
+          const fresh = cleaner.push(delta)
+          if (fresh) {
+            ghost += fresh
+            deps.onChange()
+          }
+          if (cleaner.done) break
+          // One word past the limit means every word before it is whole: keep those, stop the model.
+          if (wordCount(ghost) > limit) {
+            isCut = true
+            break
+          }
+        }
+        if (run?.id !== id) return
+        if (isCut) ghost = keepWholeTokens(ghost, limit)
+        else ghost += cleaner.flush()
+        rate = deltas / Math.max(0.05, (performance.now() - startedAt) / 1000)
+        if (kind === "fresh" && !ghost.trim() && !controller.signal.aborted) deps.onEmpty(cleaner.raw)
+      } catch (error) {
+        if (run?.id === id && !controller.signal.aborted) deps.onError(error instanceof Error ? error.message : String(error))
+      } finally {
+        if (run?.id === id) {
+          run = undefined
+          generating = false
+          since = 0
+          if (kind === "fresh" && keyHere() === takes.key && ghost.trim()) takes.list[takes.index] = ghost
+          deps.onChange()
+        }
+      }
+    })()
+  }
+
+  /** The first `count` tokens of `text` exactly as written, keeping the text's own spacing. */
+  function keepWholeTokens(text: string, count: number) {
+    return tokensOf(text).slice(0, count).join("")
+  }
+
+  function stop() {
+    run?.controller.abort()
+    run = undefined
+    generating = false
+    since = 0
+    clearTimeout(timer)
+  }
+
+  function reset() {
+    ghost = ""
+    taken = 0
+    rewindFrom = undefined
+    marked = undefined
+    anchor = -1
+  }
+
+  function clear() {
+    stop()
+    reset()
+    deps.onChange()
+  }
+
+  function readyCount() {
+    const count = tokensOf(ghost).length
+    return generating && !/\s$/.test(ghost) ? Math.max(0, count - 1) : count
+  }
+
+  /** Inserts the first `count` words ahead into the draft (as one undoable edit) and keeps the rest ahead. */
+  function take(count: number) {
+    const tokens = tokensOf(ghost)
+    const n = Math.min(count, readyCount())
+    if (n <= 0) return false
+    const words = tokens.slice(0, n).join("")
+    const from = rewindFrom ?? anchor
+    isAccepting = true
+    try {
+      draft.focus()
+      draft.setSelectionRange(from, anchor)
+      if (!document.execCommand("insertText", false, words)) draft.setRangeText(words, from, anchor, "end")
+    } finally {
+      isAccepting = false
+    }
+    ghost = ghost.slice(words.length)
+    anchor = from + words.length
+    draft.setSelectionRange(anchor, anchor)
+    rewindFrom = undefined
+    marked = undefined
+    taken = 0
+    takes = { key: keyHere(), list: [], index: 0 }
+    if (!ghost.trim()) ghost = generating ? ghost : ""
+    const low = Math.max(6, Math.round(deps.settings().lookahead / 3))
+    if (!generating && wordCount(ghost) < low) generate("topup")
+    deps.onTake(n)
+    deps.onChange()
+    return true
+  }
+
+  /** Alt+←: mark one more word before the caret; after a short pause the model rewrites from there. */
+  function rewindWord() {
+    const caret = anchor >= 0 ? anchor : draft.selectionStart
+    const from = rewindFrom ?? caret
+    const match = draft.value.slice(0, from).match(/\S+\s*$/)
+    if (!match) return
+    stop()
+    anchor = caret
+    ghost = ""
+    taken = 0
+    rewindFrom = from - match[0].length
+    marked = rewindFrom
+    deps.onChange()
+    timer = setTimeout(() => {
+      marked = undefined
+      takes = { key: keyHere(), list: [], index: 0 }
+      generate("fresh")
+    }, Math.max(350, deps.settings().delay * 0.7))
+  }
+
+  /** Alt+] writes another take (or shows the next one written already); Alt+[ goes back to the previous. */
+  function cycle(direction: 1 | -1) {
+    const isHere = takes.key === keyHere() && takes.list.length > 0
+    if (direction < 0) {
+      if (!isHere || takes.index === 0) return
+      showTake(takes.index - 1)
+      return
+    }
+    if (isHere && takes.index < takes.list.length - 1) {
+      showTake(takes.index + 1)
+      return
+    }
+    another()
+  }
+
+  function showTake(index: number) {
+    stop()
+    takes.index = index
+    ghost = takes.list[index]
+    taken = 0
+    deps.onChange()
+  }
+
+  /** A fresh take from the same spot. */
+  function another() {
+    if (!deps.engine()) return
+    stop()
+    if (anchor < 0) anchor = draft.selectionStart
+    if (takes.key !== keyHere()) takes = { key: keyHere(), list: [], index: 0 }
+    if (ghost.trim() && !takes.list.includes(ghost)) takes.list[takes.index] = ghost
+    takes.index = takes.list.length
+    ghost = ""
+    taken = 0
+    generate("fresh")
+  }
+
+  function keyHere() {
+    const from = rewindFrom ?? (anchor >= 0 ? anchor : draft.selectionStart)
+    return `${from}:${anchor}:${draft.value.slice(Math.max(0, from - 160), from)}`
+  }
+
+  return {
+    state(): SuggestState {
+      const tokens = tokensOf(ghost)
+      return {
+        ghost,
+        tokens,
+        ready: readyCount(),
+        taken,
+        anchor,
+        rewindFrom: marked ?? rewindFrom,
+        marking: marked !== undefined,
+        generating,
+        rate,
+        since,
+        take: { index: takes.index, count: Math.max(takes.list.length, takes.index + 1) },
+      }
+    },
+    schedule,
+    start,
+    take,
+    another,
+    cycle,
+    clear,
+    /** While dragging forward: how many words the knob is over. */
+    preview(count: number) {
+      const next = Math.max(0, Math.min(count, readyCount()))
+      if (next === taken) return
+      taken = next
+      deps.onChange()
+    },
+    /** While dragging back: the span that would be rewritten, or undefined to unmark. */
+    mark(offset: number | undefined) {
+      if (offset === marked) return
+      if (offset !== undefined && anchor < 0) anchor = draft.selectionStart
+      marked = offset
+      deps.onChange()
+    },
+    /** Rewrites the draft from `offset` up to the caret: the span stays struck through until words are taken to replace it. */
+    rewindTo(offset: number) {
+      if (!deps.engine()) return
+      stop()
+      if (anchor < 0) anchor = draft.selectionStart
+      rewindFrom = offset
+      marked = undefined
+      ghost = ""
+      taken = 0
+      takes = { key: keyHere(), list: [], index: 0 }
+      generate("fresh")
+    },
+    /** Something that shapes the words ahead changed (a dial, a pin): write the current take again with it. */
+    refresh() {
+      if (ghost.trim() || generating || rewindFrom !== undefined) another()
+    },
+    isActive: () => ghost !== "" || generating || rewindFrom !== undefined || marked !== undefined,
+  }
+}
+
+export type Suggest = ReturnType<typeof createSuggest>
