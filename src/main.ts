@@ -4,7 +4,7 @@ import { createLibrary } from "./context/library.ts"
 import { queryOf, type Focus, type Hit } from "./context/search.ts"
 import { lastSentence, lastWords, wordCount } from "./context/words.ts"
 import { createKnob } from "./editor/knob.ts"
-import { createSuggest, type Job } from "./editor/suggest.ts"
+import { createSuggest, MIN_SUMMARY_WORDS, type Job } from "./editor/suggest.ts"
 import { createSurface } from "./editor/surface.ts"
 import { createRail } from "./focus/rail.ts"
 import { createBuiltinEngine } from "./llm/builtin.ts"
@@ -32,7 +32,8 @@ const $ = <T extends Element = HTMLElement>(selector: string) => {
 
 const draft = $<HTMLTextAreaElement>("#draft")
 const knobElement = $<HTMLButtonElement>("#knob")
-const pinChip = $<HTMLButtonElement>("#pin-chip")
+const selectionBar = $("#selection-bar")
+const summariseButton = $<HTMLButtonElement>('#selection-bar [data-action="summarise"]')
 const fanSvg = $<SVGSVGElement>("#fan")
 const modeToggle = $<HTMLButtonElement>("#mode-toggle")
 const soundToggle = $<HTMLButtonElement>("#sound-toggle")
@@ -251,6 +252,7 @@ function render() {
     dials: dials.dials.filter((dial) => Math.abs(dial.value) >= NEUTRAL).length,
     draftWords: wordCount(text),
     take: state.take,
+    task: state.task,
   })
   modeToggle.setAttribute("aria-pressed", String(settings.mode === "flight"))
   modeToggle.querySelector("b")!.textContent = settings.mode === "flight" ? "flight" : "sim"
@@ -397,30 +399,53 @@ function onPinsChanged() {
   requestRender()
 }
 
-/** Pins the selected words (whole words), as Alt+P or the chip does. */
-function pinSelection() {
+/** The selection grown to whole words, or undefined when nothing is selected. */
+function selectedWords() {
   let [start, end] = [draft.selectionStart, draft.selectionEnd]
   if (start === end) return
   const text = draft.value
   while (start > 0 && /\S/.test(text[start - 1]) && /\S/.test(text[start])) start--
   while (end < text.length && /\S/.test(text[end]) && /\S/.test(text[end - 1])) end++
-  const phrase = text.slice(start, end).trim()
-  if (!phrase) return
-  sounds.boxCreate(pinChip.getBoundingClientRect().x || innerWidth / 2)
-  pinChip.hidden = true
-  void addPin({ text: phrase, kind: "phrase", source: "your draft" })
+  // Leave out whitespace at either edge, so the replacement sits where the words were.
+  while (start < end && /\s/.test(text[start])) start++
+  while (end > start && /\s/.test(text[end - 1])) end--
+  return start < end ? { start, end, text: text.slice(start, end) } : undefined
 }
 
-function showPinChip() {
+/** Pins the selected words, as Alt+P or the selection bar does. */
+function pinSelection() {
+  const selection = selectedWords()
+  if (!selection) return
+  sounds.boxCreate(selectionBar.getBoundingClientRect().x || innerWidth / 2)
+  selectionBar.hidden = true
+  void addPin({ text: selection.text, kind: "phrase", source: "your draft" })
+}
+
+/** Rewrites the selected words at about their length (Alt+R), or summarises them to a fifth to a quarter (Alt+S). */
+function replaceSelection(task: "rewrite" | "summarise") {
+  const selection = selectedWords()
+  if (!selection) return
+  if (task === "summarise" && wordCount(selection.text) < MIN_SUMMARY_WORDS) return
+  sounds.handOff(selectionBar.getBoundingClientRect().x || innerWidth / 2)
+  selectionBar.hidden = true
+  suggest.replace(task, selection.start, selection.end)
+}
+
+function showSelectionBar() {
   const [start, end] = [draft.selectionStart, draft.selectionEnd]
   if (document.activeElement !== draft || end - start < 3 || knob.isDragging()) {
-    pinChip.hidden = true
+    selectionBar.hidden = true
     return
   }
   const point = surface.pointAt(end, "end")
   if (!point) return
-  pinChip.hidden = false
-  pinChip.style.translate = `${point.x + 6}px ${point.y + 12}px`
+  const isShort = wordCount(draft.value.slice(start, end)) < MIN_SUMMARY_WORDS
+  summariseButton.disabled = isShort
+  summariseButton.title = isShort ? `Select at least ${MIN_SUMMARY_WORDS} words to summarise` : "Replace with a summary about a fifth to a quarter as long"
+  selectionBar.hidden = false
+  const width = selectionBar.offsetWidth
+  const sheetWidth = $("#sheet").clientWidth
+  selectionBar.style.translate = `${Math.max(0, Math.min(point.x + 6, sheetWidth - width))}px ${point.y + 12}px`
 }
 
 let draftTimer: ReturnType<typeof setTimeout> | undefined
@@ -435,19 +460,29 @@ draft.addEventListener("input", () => {
   requestRender()
 })
 draft.addEventListener("keydown", (event) => {
-  if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyP") {
-    event.preventDefault()
-    pinSelection()
+  if (!event.altKey || event.ctrlKey || event.metaKey) return
+  const actions: Record<string, () => void> = {
+    KeyP: pinSelection,
+    KeyR: () => replaceSelection("rewrite"),
+    KeyS: () => replaceSelection("summarise"),
   }
+  const action = actions[event.code]
+  if (!action || draft.selectionStart === draft.selectionEnd) return
+  event.preventDefault()
+  action()
 })
 document.addEventListener("selectionchange", () => {
   if (document.activeElement !== draft) return
-  showPinChip()
+  showSelectionBar()
   scheduleFocus()
 })
-draft.addEventListener("blur", () => setTimeout(() => document.activeElement !== draft && (pinChip.hidden = true), 150))
-pinChip.addEventListener("pointerdown", (event) => event.preventDefault())
-pinChip.addEventListener("click", pinSelection)
+draft.addEventListener("blur", () => setTimeout(() => document.activeElement !== draft && (selectionBar.hidden = true), 150))
+selectionBar.addEventListener("pointerdown", (event) => event.preventDefault())
+selectionBar.addEventListener("click", (event) => {
+  const action = (event.target as Element).closest<HTMLButtonElement>("button[data-action]")?.dataset.action
+  if (action === "pin") pinSelection()
+  if (action === "rewrite" || action === "summarise") replaceSelection(action)
+})
 addEventListener("resize", requestRender)
 
 modeToggle.addEventListener("click", () => {

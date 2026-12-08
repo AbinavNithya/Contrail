@@ -48,7 +48,11 @@
             hidden
             aria-label="drag forward to take words, drag back to rewrite, double click for another take, double click and hold to add a dial"
           ></button>
-          <button id="pin-chip" type="button" tabindex="-1" hidden>pin <kbd>Alt</kbd><kbd>P</kbd></button>
+          <div id="selection-bar" role="toolbar" aria-label="selected words" hidden>
+            <button type="button" tabindex="-1" data-action="pin" title="Keep these words in the model's attention">pin <kbd>Alt</kbd><kbd>P</kbd></button>
+            <button type="button" tabindex="-1" data-action="rewrite" title="Write a different version of about the same length">rewrite <kbd>Alt</kbd><kbd>R</kbd></button>
+            <button type="button" tabindex="-1" data-action="summarise" title="Replace with a summary about a fifth to a quarter as long">summarise <kbd>Alt</kbd><kbd>S</kbd></button>
+          </div>
         </div>
       </main>
 

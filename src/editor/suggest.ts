@@ -264,6 +264,12 @@ export function createSuggest(deps: Deps) {
           ghost += rest
           trimTo(cutPoint(written, job.length, true).keep)
         }
+        // A replacement for text that ended a sentence ends one too, even when it had to be cut short.
+        const closing = job.replacing?.trimEnd().match(/[.!?…]["”’)\]]*$/)?.[0]
+        if (closing && /[\p{L}\p{N}]$/u.test(written)) {
+          ghost += closing
+          written += closing
+        }
         rate = deltas / Math.max(0.05, (performance.now() - startedAt) / 1000)
         if (kind === "fresh" && !ghost.trim() && !controller.signal.aborted) deps.onEmpty(cleaner.raw)
       } catch (error) {

@@ -578,18 +578,42 @@ kbd {
   }
 }
 
-#pin-chip {
+/* The selection bar: what can be done with the selected words, each with its shortcut. */
+#selection-bar {
   position: absolute;
   top: 0;
   left: 0;
   z-index: 3;
-  padding: 0 4px;
+  display: flex;
   border: var(--hair) solid var(--hot);
   background: var(--bg);
-  color: var(--hot);
   font-size: var(--numeral-size);
   line-height: 16px;
-  cursor: pointer;
+  white-space: nowrap;
+
+  button {
+    padding: 0 6px;
+    border: none;
+    background: none;
+    color: var(--hot);
+    cursor: pointer;
+    & + button {
+      border-left: var(--hair) solid var(--hot-wash);
+    }
+    &:hover {
+      background: var(--hot-wash);
+      color: var(--ink);
+    }
+    &:disabled {
+      color: var(--ink-4);
+      cursor: default;
+      background: none;
+      kbd {
+        color: var(--ink-4);
+        border-color: var(--ink-5);
+      }
+    }
+  }
   kbd {
     border-color: var(--hot-wash);
     color: var(--hot);
