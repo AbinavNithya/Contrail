@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Contrail",
   "short_name": "Contrail",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Never lose the flow of a sentence. A local AI writes ahead of you, grounded in the tabs you're reading.",
   "minimum_chrome_version": "138",
   "icons": {

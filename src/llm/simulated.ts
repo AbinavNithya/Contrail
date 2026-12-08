@@ -24,13 +24,14 @@ export function createSimEngine(): Engine {
     async *stream(request: GenerateRequest, signal: AbortSignal) {
       const prompt = `${request.system}\n${request.user}`
       const draft = between(prompt, "<draft>", "</draft>")
-      const corpus = [between(prompt, "<sources>", "</sources>"), between(prompt, "<voice>", "</voice>"), draft]
-        .join("\n")
-        .replace(/<[^>]+>/g, " ")
-      const chain = trainChain(corpus.split(/\s+/).length > 60 ? corpus : corpus + "\n" + FALLBACK)
+      // Train on the sources and voice, not the draft: a chain that learns its own output soon goes round in circles.
+      let corpus = [between(prompt, "<sources>", "</sources>"), between(prompt, "<voice>", "</voice>")].join("\n").replace(/<[^>]+>/g, " ")
+      if (corpus.split(/\s+/).length < 60) corpus += `\n${draft}\n${FALLBACK}`
+      const chain = trainChain(corpus)
       const words = Math.max(6, Math.round(request.maxTokens * 0.7))
       const randomness = Math.min(1, Math.max(0.05, request.temperature / 1.4))
-      for (const word of walk(chain, draft.trimEnd().split(/\s+/).slice(-2), words, randomness)) {
+      const recent = trigramsOf(draft.split(/\s+/).filter(Boolean).slice(-160))
+      for (const word of walk(chain, draft.trimEnd().split(/\s+/).slice(-2), words, randomness, recent)) {
         await sleep(WORD_DELAY_MS + Math.random() * WORD_DELAY_MS, signal)
         if (signal.aborted) return
         yield word
@@ -55,12 +56,24 @@ function trainChain(text: string): Chain {
   return { pairs, singles, starts }
 }
 
-function* walk(chain: Chain, seed: string[], count: number, randomness: number): Generator<string> {
+/** Every run of three words, so the walk can steer away from repeating the draft or itself. */
+function trigramsOf(words: string[]) {
+  const set = new Set<string>()
+  for (let i = 2; i < words.length; i++) set.add(key(words[i - 2], words[i - 1], words[i]))
+  return set
+}
+
+function* walk(chain: Chain, seed: string[], count: number, randomness: number, recent: Set<string>): Generator<string> {
   let [previous, last] = seed.length === 2 ? seed : ["", seed[0] ?? ""]
   for (let i = 0; i < count; i++) {
     let options = chain.pairs.get(key(previous, last)) ?? chain.singles.get(key(last))
+    const fresh = options?.filter((option) => !recent.has(key(previous, last, option)))
+    // Every way on repeats something already written: at a sentence end, start a new sentence instead.
+    if (options?.length && !fresh?.length && /[.!?]["”’)]?$/.test(last)) options = undefined
+    else if (fresh?.length) options = fresh
     if (!options?.length) {
-      const start = pick(chain.starts) ?? ["The", "page"]
+      const unused = chain.starts.filter((start) => !recent.has(key(last, ...start)))
+      const start = pick(unused.length ? unused : chain.starts) ?? ["The", "page"]
       const opening = /[.!?]["”’)]?$/.test(last) || !last ? start : ["and", start[0].toLowerCase(), ...start.slice(1)]
       for (const word of opening) {
         yield " " + word
@@ -73,6 +86,7 @@ function* walk(chain: Chain, seed: string[], count: number, randomness: number):
     if (Math.random() > randomness) options = mostCommon(options)
     const next = pick(options)!
     yield " " + next
+    recent.add(key(previous, last, next))
     ;[previous, last] = [last, next]
     if (i > count * 0.6 && /[.!?]["”’)]?$/.test(next)) return
   }

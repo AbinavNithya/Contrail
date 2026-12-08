@@ -2,13 +2,13 @@ cff-version: 1.2.0
 message: "If you build on Contrail, please cite it as below, and cite Spaceship IDE, which its design comes from."
 type: software
 title: "Contrail: never lose the flow of a sentence"
-abstract: "A Chrome extension in which a local language model writes ahead of the caret, grounded in a tab group of sources, steered with Spaceship IDE's knob, attention pins and dials."
+abstract: "A Chrome extension in which a local language model writes ahead of the caret, grounded in a tab group of sources, steered with Spaceship IDE's knob, attention pins and dials. It runs models in the browser (WebLLM, Gemini Nano) or through Ollama."
 authors:
   - given-names: Abinav
-  - family-names: Senthilkumar Nithya
-  - alias: AbinavNithya
-version: 0.2.2
-date-released: 2026-12-07
+    family-names: Senthilkumar Nithya
+    alias: AbinavNithya
+version: 0.3.0
+date-released: 2026-12-08
 license: MIT
 keywords:
   - writing assistant
