@@ -1,7 +1,7 @@
 /* Interaction design adapted from Spaceship IDE by Chuanqi Sun (MIT License): the future knobs, here dials that lean the words ahead. See NOTICE.md. */
 import type { Dial } from "../shared/store.ts"
 import { sounds } from "../sound/sounds.ts"
-import { NEUTRAL } from "./dimensions.ts"
+import { aboutOf, NEUTRAL } from "./dimensions.ts"
 
 const GRADUATIONS = 8
 
@@ -20,8 +20,10 @@ export function createDials(list: HTMLOListElement, onChange: (dials: Dial[], is
   function row(dial: Dial) {
     const item = document.createElement("li")
     item.className = "dial"
-    item.innerHTML = `<header><span></span><b></b></header><div class="scale"><span class="left"></span><div class="track"><button class="knob" type="button"></button></div><span class="right"></span></div>`
+    item.innerHTML = `<header><span></span><a class="about" href="faq.html#dials" aria-label="what this dial does">?</a><b></b></header><div class="scale"><span class="left"></span><div class="track"><button class="knob" type="button"></button></div><span class="right"></span></div>`
     item.querySelector("header span")!.textContent = dial.name
+    item.querySelector("header span")!.setAttribute("title", aboutOf(dial))
+    item.querySelector<HTMLElement>("header .about")!.title = aboutOf(dial)
     item.querySelector(".left")!.textContent = dial.left
     item.querySelector(".right")!.textContent = dial.right
     const track = item.querySelector<HTMLElement>(".track")!

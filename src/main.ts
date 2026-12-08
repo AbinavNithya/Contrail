@@ -22,7 +22,8 @@ import { createDials } from "./steer/dials.ts"
 import { DIMENSIONS, directionsOf, NEUTRAL, samplingOf, type Dimension } from "./steer/dimensions.ts"
 import { openFan } from "./steer/fan.ts"
 import { createCrosshair } from "./ui/crosshair.ts"
-import { openLaunch } from "./ui/launch.ts"
+import { createHints } from "./ui/hints.ts"
+import { openSettings } from "./ui/settings.ts"
 import { createTray, type ModelStatus } from "./ui/tray.ts"
 
 const $ = <T extends Element = HTMLElement>(selector: string) => {
@@ -54,6 +55,10 @@ let flight: Engine | undefined
 let modelStatus: ModelStatus = { state: "sim", label: "simulator" }
 
 const tray = createTray($<HTMLOutputElement>("#status"))
+const hints = createHints($("#hints"), () => {
+  updateSettings({ hints: false })
+  requestRender()
+})
 const crosshair = createCrosshair($("#cursor"))
 const surface = createSurface($("#sheet"), $("#mirror"))
 
@@ -292,6 +297,21 @@ function render() {
   })
   modeToggle.setAttribute("aria-pressed", String(settings.mode === "flight"))
   modeToggle.querySelector("b")!.textContent = settings.mode === "flight" ? "flight" : "sim"
+  const caret = draft.selectionEnd
+  hints.render({
+    enabled: settings.hints,
+    selection: document.activeElement === draft && draft.selectionStart !== draft.selectionEnd,
+    ghost: isActive && state.tokens.length > 0,
+    generating: state.generating,
+    task: state.task,
+    takes: state.take?.count ?? 0,
+    draftEmpty: !text.trim(),
+    sim: settings.mode === "sim",
+    midParagraph: /\S/.test(text.slice(caret, (text.indexOf("\n", caret) + 1 || text.length + 1) - 1)),
+    anywhere: settings.anywhere,
+    sources: library.sources().filter((source) => source.status === "ready").length,
+    dials: dials.dials.length,
+  })
 }
 
 /** Sim plays the word chain; flight loads the chosen local model. Nothing is suggested while a model loads. */
@@ -376,17 +396,18 @@ function updateSettings(patch: Partial<Settings>) {
   if (titleChanged && library.followTitle !== settings.followTitle) library.setTitle(settings.followTitle)
 }
 
-async function launchDialog() {
+async function settingsDialog(intent: "launch" | "edit") {
   const before = settings
-  const result = await openLaunch($<HTMLDialogElement>("#launch"), settings)
-  if (result.action === "cancel") return
-  const next = { ...result.settings, mode: result.action === "launch" ? "flight" : "sim" } as Settings
+  const result = await openSettings($<HTMLDialogElement>("#settings"), settings, intent)
+  if (!result.saved) return
+  const next = result.settings
   const engineChanged =
     next.mode !== before.mode ||
     next.engine !== before.engine ||
     next.model !== before.model ||
     (next.engine === "ollama" && (next.ollamaModel !== before.ollamaModel || next.ollamaUrl !== before.ollamaUrl || next.ollamaContext !== before.ollamaContext))
   updateSettings(next)
+  requestRender()
   if (engineChanged || (next.mode === "flight" && !engine)) await applyMode()
   else suggest.refresh()
 }
@@ -411,6 +432,7 @@ async function openAddDial() {
       button.innerHTML = `<span></span><small></small>`
       button.querySelector("span")!.textContent = dimension.name
       button.querySelector("small")!.textContent = `${dimension.left} ↔ ${dimension.right}`
+      button.title = dimension.about ?? ""
       button.disabled = dials.dials.some((dial) => dial.name === dimension.name)
       return button
     }),
@@ -518,6 +540,7 @@ draft.addEventListener("keydown", (event) => {
 })
 document.addEventListener("selectionchange", () => {
   if (document.activeElement !== draft) return
+  requestRender()
   showSelectionBar()
   scheduleFocus()
 })
@@ -534,13 +557,21 @@ modeToggle.addEventListener("click", () => {
   if (settings.mode === "flight") {
     updateSettings({ mode: "sim" })
     void applyMode()
-  } else void launchDialog()
+  } else void settingsDialog("launch")
 })
-$("#settings-button").addEventListener("click", () => void launchDialog())
+$("#settings-button").addEventListener("click", () => void settingsDialog("edit"))
 $("#add-dial-button").addEventListener("click", (event) => {
   event.preventDefault()
   void openAddDial()
 })
+// The FAQ opens in its own tab: links inside the side panel would otherwise try to open in the panel.
+document.addEventListener("click", (event) => {
+  const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="faq.html"]')
+  if (!link) return
+  event.preventDefault()
+  void chrome.tabs.create({ url: chrome.runtime.getURL(link.getAttribute("href")!) })
+})
+$("#help-button").addEventListener("click", () => void chrome.tabs.create({ url: chrome.runtime.getURL("faq.html") }))
 $("#expand-button").addEventListener("click", () => void chrome.tabs.create({ url: chrome.runtime.getURL("panel.html?view=tab") }))
 $("#save-button").addEventListener("click", () => {
   const blob = new Blob([draft.value], { type: "text/markdown" })

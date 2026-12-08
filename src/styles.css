@@ -163,11 +163,13 @@ kbd {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    button {
+    button,
+    a {
       border: none;
       background: none;
       padding: 0;
       color: var(--ink-3);
+      text-decoration: none;
       cursor: pointer;
       &:hover {
         color: var(--hot);
@@ -684,8 +686,20 @@ kbd {
 
   header {
     display: flex;
-    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
     color: var(--ink-2);
+    > span {
+      flex: 1;
+      cursor: help;
+    }
+    .about {
+      color: var(--ink-4);
+      text-decoration: none;
+      &:hover {
+        color: var(--hot);
+      }
+    }
     b {
       font-weight: inherit;
       font-size: var(--numeral-size);
@@ -910,6 +924,56 @@ kbd {
   color: var(--ink-4);
 }
 
+/* The shortcuts that fit the moment, one hairline row above the status bar. */
+body:has(#hints:not([hidden])) {
+  padding-bottom: calc(2 * var(--tray-height) + var(--gap));
+}
+#hints {
+  position: fixed;
+  inset: auto 0 var(--tray-height);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  height: var(--tray-height);
+  padding-inline: var(--gap);
+  border-top: var(--hair) solid var(--ink-5);
+  background: var(--bg);
+  color: var(--ink-3);
+  font-size: var(--numeral-size);
+  white-space: nowrap;
+
+  .list {
+    display: flex;
+    flex: 1;
+    justify-content: center;
+    gap: calc(2 * var(--gap));
+    min-width: 0;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  }
+  .list > span {
+    flex: none;
+  }
+  kbd {
+    margin-right: 4px;
+    line-height: 10px;
+  }
+  a,
+  button {
+    flex: none;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--ink-3);
+    text-decoration: none;
+    cursor: pointer;
+    &:hover {
+      color: var(--hot);
+    }
+  }
+}
+
 dialog {
   width: min(56ch, 100% - 2 * var(--gap));
   max-height: calc(100vh - 4 * var(--gap));
@@ -934,7 +998,7 @@ dialog {
     color: var(--ink-2);
     text-wrap: pretty;
   }
-  #gpu-note[data-bad] {
+  .note[data-bad] {
     color: var(--hot);
   }
   fieldset {
@@ -975,7 +1039,41 @@ dialog {
     }
   }
   .check {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
     color: var(--ink-2);
+    input {
+      flex: none;
+      margin: 0;
+      transform: translateY(2px);
+    }
+  }
+  .hint {
+    margin: 0;
+    text-wrap: pretty;
+  }
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    grid-column: 2 / -1;
+    min-width: 0;
+    input[type="number"] {
+      width: 7ch;
+    }
+    input[type="text"] {
+      flex: 1;
+    }
+    button {
+      padding: 1px 8px;
+      border: var(--hair) solid var(--ink-3);
+      background: var(--bg);
+      cursor: pointer;
+      &:hover {
+        border-color: var(--hot);
+      }
+    }
   }
   .range-row {
     display: flex;
@@ -1064,6 +1162,171 @@ dialog {
       color: var(--bg);
       background: var(--hot);
       border-color: var(--hot);
+    }
+  }
+}
+
+/* Settings: four numbered steps, the engine first. */
+#settings {
+  width: min(64ch, 100% - 2 * var(--gap));
+  padding: 0;
+
+  form {
+    gap: 0;
+  }
+  .dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: var(--gap) calc(2 * var(--gap));
+    border-bottom: var(--hair) solid var(--ink-5);
+    background: var(--bg);
+    a {
+      color: var(--ink-3);
+      &:hover {
+        color: var(--hot);
+      }
+    }
+  }
+  section {
+    display: grid;
+    gap: var(--gap);
+    padding: calc(1.5 * var(--gap)) calc(2 * var(--gap));
+    border-bottom: var(--hair) solid var(--ink-5);
+  }
+  h3 {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--gap);
+    margin: 0;
+    font: inherit;
+    color: var(--ink);
+    small {
+      color: var(--ink-3);
+      font-size: var(--numeral-size);
+    }
+  }
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(24ch, 1fr));
+    gap: 4px;
+  }
+  .choice {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 6px;
+    padding: 6px var(--gap);
+    border: var(--hair) solid var(--ink-5);
+    cursor: pointer;
+    b {
+      font-weight: inherit;
+    }
+    small {
+      grid-column: 2;
+      color: var(--ink-3);
+      text-wrap: pretty;
+    }
+    input {
+      margin: 2px 0 0;
+    }
+    &:hover {
+      border-color: var(--ink-3);
+    }
+    &:has(input:checked) {
+      border-color: var(--hot);
+      b {
+        color: var(--hot);
+      }
+    }
+    &:has(input:disabled) {
+      cursor: default;
+      color: var(--ink-4);
+      border-color: transparent;
+    }
+  }
+  .engine-panel {
+    display: grid;
+    gap: var(--gap);
+    padding-left: var(--gap);
+    border-left: var(--hair) solid var(--hot-wash);
+  }
+  .models {
+    display: grid;
+    gap: 2px;
+    &:empty {
+      display: none;
+    }
+  }
+  .model {
+    display: grid;
+    grid-template-columns: auto minmax(0, max-content) 1fr auto auto;
+    align-items: baseline;
+    column-gap: var(--gap);
+    padding: 2px 6px;
+    border: var(--hair) solid transparent;
+    cursor: pointer;
+    b {
+      font-weight: inherit;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    small {
+      color: var(--ink-3);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .size {
+      color: var(--ink-2);
+      font-variant-numeric: tabular-nums;
+    }
+    &:hover {
+      border-color: var(--ink-5);
+    }
+    &:has(input:checked) {
+      border-color: var(--ink-4);
+    }
+  }
+  .risk {
+    padding: 0 4px;
+    border: var(--hair) solid var(--ink-3);
+    font-size: var(--numeral-size);
+    color: var(--ink-2);
+    &[data-level="crash"] {
+      border-color: var(--hot);
+      color: var(--hot);
+    }
+  }
+  /* The side panel is narrow: model notes go under the name. */
+  @media (max-width: 560px) {
+    .model {
+      grid-template-columns: auto 1fr auto;
+      .about {
+        grid-column: 2 / -1;
+        grid-row: 2;
+      }
+      .risk {
+        grid-column: 2 / -1;
+        justify-self: start;
+      }
+    }
+  }
+  .actions {
+    position: sticky;
+    bottom: 0;
+    margin: 0;
+    padding: var(--gap) calc(2 * var(--gap));
+    background: var(--bg);
+    .spacer {
+      flex: 1;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
     }
   }
 }

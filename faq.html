@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Contrail · how it works</title>
+    <link rel="icon" href="icons/icon-32.png" />
+  </head>
+  <body class="faq">
+    <header class="faq-head">
+      <img src="icons/icon-128.png" width="32" height="32" alt="" />
+      <div>
+        <h1>Contrail</h1>
+        <p>Never lose the flow of a sentence.</p>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="contents">
+      <ol>
+        <li><a href="#start">getting started</a></li>
+        <li><a href="#knob">the knob and the words ahead</a></li>
+        <li><a href="#keys">keys</a></li>
+        <li><a href="#selection">pin, rewrite, summarise</a></li>
+        <li><a href="#dials">dials</a></li>
+        <li><a href="#context">context and focus</a></li>
+        <li><a href="#settings">settings</a></li>
+        <li><a href="#engines">engines</a></li>
+        <li><a href="#risk">"high risk of crash"</a></li>
+        <li><a href="#ollama">setting up Ollama</a></li>
+        <li><a href="#trouble">when something is off</a></li>
+        <li><a href="#privacy">privacy</a></li>
+        <li><a href="#credits">credits</a></li>
+      </ol>
+    </nav>
+
+    <main>
+      <section id="start">
+        <h2><span>01</span> getting started</h2>
+        <details open>
+          <summary>What does Contrail do?</summary>
+          <p>
+            You write; when you pause, a language model on your own computer writes a few words ahead of the caret, in
+            grey. Take as many of them as you like, rewrite a span of yours, or ignore them and keep typing. It reads the
+            tabs you are working from, so what it offers is grounded in your sources, and it copies your voice.
+          </p>
+        </details>
+        <details>
+          <summary>What is the simulator, and why does it start there?</summary>
+          <p>
+            The simulator is a word chain built from your sources. It needs no download, so you can learn the knob and the
+            keys first. Its words are plausible nonsense. Press <b>mode</b> in the status bar, pick a real engine, and
+            Contrail launches it.
+          </p>
+        </details>
+        <details>
+          <summary>Where can I write with it?</summary>
+          <p>
+            In Contrail's own editor: the side panel, or the full-width view from the <b>tab</b> button. Copy the result
+            wherever it goes next, or press <b>save</b> to download it as Markdown. It does not type into other websites'
+            text boxes yet.
+          </p>
+        </details>
+      </section>
+
+      <section id="knob">
+        <h2><span>02</span> the knob and the words ahead</h2>
+        <details open>
+          <summary>How do I take the grey words?</summary>
+          <ul>
+            <li><b>Drag the knob forward</b> over the grey words to take that many; let go to insert them as one edit you can undo.</li>
+            <li><b>Drag it back</b> into your own text to mark a span; let go and Contrail rewrites it. The new version appears after the struck-through text.</li>
+            <li><b>Double-click</b> the knob for another take from the same spot.</li>
+            <li><b>Double-click and hold</b> to open the fan, then sweep toward a dial and let go to add it.</li>
+            <li>Or keep typing: if you type the same letters as the suggestion it stays, and anything else makes it vanish.</li>
+          </ul>
+        </details>
+        <details>
+          <summary>What is the ring around the knob?</summary>
+          <p>
+            The buffer: how much of the suggestion is written compared with how much was asked for. While you keep taking
+            words at the end of a paragraph, Contrail tops the buffer up so the trail never runs dry.
+          </p>
+        </details>
+        <details>
+          <summary>What are takes?</summary>
+          <p>
+            Every suggestion from the same spot is a take. <kbd>Alt</kbd><kbd>]</kbd> asks for a new one,
+            <kbd>Alt</kbd><kbd>[</kbd> goes back. The status bar shows which take you are on, such as <b>take 2/3</b>.
+          </p>
+        </details>
+      </section>
+
+      <section id="keys">
+        <h2><span>03</span> keys</h2>
+        <dl class="keys">
+          <dt><kbd>Tab</kbd></dt>
+          <dd>Take the whole suggestion, or ask for one now if there is none.</dd>
+          <dt><kbd>Alt</kbd><kbd>→</kbd></dt>
+          <dd>Take one word.</dd>
+          <dt><kbd>Alt</kbd><kbd>←</kbd></dt>
+          <dd>Rewind one word; pause and the model rewrites from there.</dd>
+          <dt><kbd>Alt</kbd><kbd>]</kbd> <kbd>Alt</kbd><kbd>[</kbd></dt>
+          <dd>Next and previous take.</dd>
+          <dt><kbd>Alt</kbd><kbd>\</kbd></dt>
+          <dd>Suggest right here, even in the middle of a paragraph.</dd>
+          <dt><kbd>Alt</kbd><kbd>P</kbd></dt>
+          <dd>Pin the selected words.</dd>
+          <dt><kbd>Alt</kbd><kbd>R</kbd></dt>
+          <dd>Rewrite the selection, at about the same length.</dd>
+          <dt><kbd>Alt</kbd><kbd>S</kbd></dt>
+          <dd>Summarise the selection to a fifth or a quarter of its length.</dd>
+          <dt><kbd>Esc</kbd></dt>
+          <dd>Dismiss the suggestion, or keep the original when a rewrite is showing.</dd>
+          <dt><kbd>Alt</kbd><kbd>Shift</kbd><kbd>K</kbd></dt>
+          <dd>Open Contrail from any page.</dd>
+        </dl>
+        <p class="aside">The strip above the status bar shows the few keys that fit what you are doing. Hide it with its <b>×</b>, and bring it back in settings.</p>
+      </section>
+
+      <section id="selection">
+        <h2><span>04</span> pin, rewrite, summarise</h2>
+        <details open>
+          <summary>What happens when I select words?</summary>
+          <p>A small bar appears with three actions:</p>
+          <ul>
+            <li><b>pin</b> keeps the words in the model's attention for every suggestion, and shades them wherever they appear in your draft.</li>
+            <li><b>rewrite</b> writes a new version within about 15% of the selection's length, either way. If the selection ended a sentence, so does the rewrite.</li>
+            <li><b>summarise</b> writes a summary 20 to 25% as long. It needs at least a dozen words to work with.</li>
+          </ul>
+          <p>The new words appear after the struck-through original. <kbd>Tab</kbd> uses them, <kbd>Esc</kbd> keeps what you had, and <kbd>Alt</kbd><kbd>]</kbd> tries again.</p>
+        </details>
+        <details>
+          <summary>Can I pin text from other pages?</summary>
+          <p>Yes. Select it on any page, right-click, and choose to pin it in Contrail. It is kept with its source.</p>
+        </details>
+      </section>
+
+      <section id="dials">
+        <h2><span>05</span> dials</h2>
+        <details open>
+          <summary>How do dials work?</summary>
+          <p>
+            A dial has two ends, such as <b>plain</b> and <b>lyrical</b>. Drag its knob toward one end (or focus it and
+            use the arrow keys) and the next words lean that way. In the middle it does nothing. A little way out it asks
+            for the change <i>slightly</i>; further out, <i>clearly</i>; near the end, <i>strongly</i>. The reading next
+            to the dial's name runs from −1.00 to +1.00.
+          </p>
+          <p>
+            Dials take effect on the next suggestion. Add one with <b>+ dial</b> or by double-clicking and holding the
+            knob; remove one by double-clicking it or pressing <kbd>Delete</kbd> on it.
+          </p>
+        </details>
+        <details open>
+          <summary>What does each dial do?</summary>
+          <dl class="dial-list">
+            <dt>tone <small>plain ↔ lyrical</small></dt>
+            <dd>How much the language sings. Plain keeps to everyday words and straight sentences; lyrical reaches for imagery, rhythm and metaphor.</dd>
+            <dt>register <small>casual ↔ formal</small></dt>
+            <dd>How formal it sounds. Casual reads like talking to a friend, contractions and all; formal reads like an essay or a report.</dd>
+            <dt>pace <small>terse ↔ expansive</small></dt>
+            <dd>How long each suggestion runs and how much it unpacks. It also scales your words-ahead range: at full terse, half as long; at full expansive, about one and a half times.</dd>
+            <dt>stance <small>tentative ↔ assertive</small></dt>
+            <dd>How sure the writing sounds. Tentative hedges (perhaps, may, suggests); assertive states claims outright.</dd>
+            <dt>detail <small>abstract ↔ concrete</small></dt>
+            <dd>Ideas and generalisations, or specifics: examples, numbers, names and things you can see.</dd>
+            <dt>sources <small>loose ↔ faithful</small></dt>
+            <dd>How closely it sticks to your context tabs. Faithful keeps their facts and terms and makes the model a little less random; loose treats them as background and follows your own line of thought.</dd>
+            <dt>surprise <small>expected ↔ surprising</small></dt>
+            <dd>How predictable the next words are. Besides the instruction, it raises or lowers the model's temperature, its randomness.</dd>
+            <dt>mood <small>somber ↔ bright</small></dt>
+            <dd>The emotional colour: grave and serious, or light and upbeat.</dd>
+            <dt>your own</dt>
+            <dd>Name any two ends, such as <b>academic</b> and <b>conversational</b>, and the dial leans the words toward one of them.</dd>
+          </dl>
+        </details>
+        <details>
+          <summary>Why does a dial seem to do nothing?</summary>
+          <p>
+            Small models follow style instructions loosely, and near the middle a dial asks for only a slight change. Turn
+            it further, or try a larger model. Your voice samples also pull hard in their own direction.
+          </p>
+        </details>
+      </section>
+
+      <section id="context">
+        <h2><span>06</span> context and focus</h2>
+        <details open>
+          <summary>How do I give it sources?</summary>
+          <p>
+            Put the tabs you are working from into a Chrome tab group named <b>context</b>: right-click a tab, choose
+            <i>Add tab to new group</i>, name it, and drag in the rest. Pages and PDFs both work. Right-clicking any page
+            also offers to add it to the group. To follow a different group, pick it under <b>follow</b> in the context
+            rail.
+          </p>
+        </details>
+        <details>
+          <summary>Does it read the whole of every page?</summary>
+          <p>
+            Yes. Every page is split into passages of about 140 words and indexed. For each suggestion Contrail picks the
+            passages that share the most words with the paragraph you are writing and shows them under <b>in focus</b>.
+            How many fit depends on the engine: the browser models see a few passages, and Ollama with a large window sees
+            many more. Click a passage to pin it so it always goes in.
+          </p>
+        </details>
+        <details>
+          <summary>Why are some pages not read?</summary>
+          <p>
+            Chrome's own pages, the Web Store, and editors that draw on a canvas (Google Docs) cannot be read. For files on
+            your computer, turn on <i>Allow access to file URLs</i> for Contrail in <code>chrome://extensions</code>. Tabs
+            Chrome has put to sleep are read when you open them again.
+          </p>
+        </details>
+      </section>
+
+      <section id="settings">
+        <h2><span>07</span> settings</h2>
+        <dl class="keys">
+          <dt>ahead</dt>
+          <dd>
+            How much it writes each time, as a range. In <b>words</b>, each suggestion stops at the first sentence end
+            inside the range, so it never stops mid-thought: 16 to 40 words gives a sentence or two. In
+            <b>sentences</b>, it asks for that many sentences and stops after the higher number.
+          </dd>
+          <dt>pause</dt>
+          <dd>How long you stop typing before it starts writing. Longer is calmer; shorter feels quicker but makes the computer work harder.</dd>
+          <dt>mid-paragraph</dt>
+          <dd>Normally it waits until the caret is at the end of a paragraph. Turn this on to get suggestions anywhere, or press <kbd>Alt</kbd><kbd>\</kbd> when you want one.</dd>
+          <dt>hints</dt>
+          <dd>The strip of shortcuts above the status bar.</dd>
+          <dt>voice</dt>
+          <dd>Paste a few paragraphs you wrote yourself. Suggestions copy their rhythm, vocabulary and habits. This is the biggest single help to sounding like you.</dd>
+          <dt>group</dt>
+          <dd>The name of the tab group Contrail follows when you have not picked one.</dd>
+        </dl>
+      </section>
+
+      <section id="engines">
+        <h2><span>08</span> engines</h2>
+        <table>
+          <thead>
+            <tr><th>engine</th><th>runs</th><th>good for</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>simulator</td><td>nothing to run</td><td>learning the controls</td></tr>
+            <tr><td>WebLLM</td><td>open models on your graphics card, inside the browser; downloaded once, 0.4 to 5 GB</td><td>a computer with a decent graphics chip</td></tr>
+            <tr><td>Chrome built-in</td><td>Gemini Nano, which Chrome downloads and manages</td><td>Chrome on a supported computer, nothing to choose</td></tr>
+            <tr><td>Ollama</td><td>a separate free app that runs models in your computer's memory</td><td>bigger, better models; long sources; Brave, Edge and other Chromium browsers</td></tr>
+          </tbody>
+        </table>
+        <details>
+          <summary>Which should I pick?</summary>
+          <p>
+            Start with Chrome built-in if it says ready: there is nothing to choose. If you can install an app, Ollama with
+            a 4B model is the best balance on most laptops, and works in every Chromium browser. WebLLM needs no install,
+            but small graphics chips limit it to small models.
+          </p>
+        </details>
+        <details>
+          <summary>Does it work in Brave?</summary>
+          <p>
+            Yes, with Ollama or WebLLM. Brave does not include Gemini Nano, and its own assistant, Leo, is not open to
+            extensions.
+          </p>
+        </details>
+      </section>
+
+      <section id="risk">
+        <h2><span>09</span> "high risk of crash"</h2>
+        <p>
+          Settings labels models that may be too much for this computer. Browsers do not reveal how much graphics memory a
+          machine has, and Chrome reports system memory only up to 8 GB, so these labels are estimates from each model's
+          size:
+        </p>
+        <ul>
+          <li><b>heavy</b> or <b>may be slow</b>: it should run, but on a laptop without a graphics card each suggestion can take several seconds.</li>
+          <li><b>high risk of crash</b>: it likely needs more memory than this computer can spare with a browser open. The tab may close, or Ollama may stall.</li>
+        </ul>
+        <p>Hover over a model to see what it needs. For Ollama, a bigger window needs more memory, so the labels change with it.</p>
+      </section>
+
+      <section id="ollama">
+        <h2><span>10</span> setting up Ollama</h2>
+        <ol class="steps">
+          <li>Install Ollama from <a href="https://ollama.com" target="_blank" rel="noopener">ollama.com</a> and start it.</li>
+          <li>In a terminal, pull a model: <code>ollama pull qwen3.5:4b</code>. On a 16 GB laptop without a graphics card, 3B to 4B models are the sweet spot.</li>
+          <li>In Contrail's settings, pick <b>Ollama</b>, press <b>check</b>, choose your model and press <b>save · launch</b>.</li>
+        </ol>
+        <details>
+          <summary>It says Ollama refused Contrail.</summary>
+          <p>
+            Contrail normally gets past Ollama's check of where requests come from. If it still refuses, set the
+            environment variable <code>OLLAMA_ORIGINS</code> to <code>chrome-extension://*</code> and restart Ollama.
+            On Windows, set it under <i>Edit the system environment variables</i>; on a Mac, run
+            <code>launchctl setenv OLLAMA_ORIGINS "chrome-extension://*"</code>.
+          </p>
+        </details>
+        <details>
+          <summary>What is the window?</summary>
+          <p>
+            How much text the model reads for each suggestion, in tokens (a token is about three quarters of a word). 8k
+            fits your last thousand or so words plus many passages. Bigger windows read more of your sources but use more
+            memory, and the first suggestion after a change takes longer. Ollama keeps the start of the prompt it has
+            already read, so later suggestions are quicker.
+          </p>
+        </details>
+        <details>
+          <summary>Thinking models?</summary>
+          <p>Contrail turns thinking off, or as low as the model allows, so the model spends its time writing ahead rather than reasoning out loud.</p>
+        </details>
+      </section>
+
+      <section id="trouble">
+        <h2><span>11</span> when something is off</h2>
+        <details>
+          <summary>No suggestions appear.</summary>
+          <p>
+            Check that the caret is at the end of a paragraph (or turn on mid-paragraph), that you paused long enough,
+            and that the status bar does not say the model is still loading. <kbd>Tab</kbd> asks for one right away.
+          </p>
+        </details>
+        <details>
+          <summary>The first words take a long time.</summary>
+          <p>The model reads the whole prompt before writing. Lower <b>ahead</b>, use fewer sources, or pick a smaller model or window.</p>
+        </details>
+        <details>
+          <summary>The tab crashed or the GPU ran out of memory.</summary>
+          <p>Pick a smaller model, or one without a risk label, and close other heavy tabs.</p>
+        </details>
+        <details>
+          <summary>The model will not download.</summary>
+          <p>WebLLM models come from huggingface.co, which some networks block. Ollama or Chrome built-in avoid that.</p>
+        </details>
+      </section>
+
+      <section id="privacy">
+        <h2><span>12</span> privacy</h2>
+        <p>
+          Everything runs on your computer. Your draft, pins and settings stay in the browser's own storage. Contrail has
+          no server, no account and no analytics. Models download once from their publishers, and Ollama runs on your own
+          machine.
+        </p>
+      </section>
+
+      <section id="credits">
+        <h2><span>13</span> credits</h2>
+        <p>
+          Contrail's look and its controls (the knob, pins, dials, the focus monitor, the sounds) come from
+          <a href="https://github.com/chuanqisun/spaceship" target="_blank" rel="noopener">Spaceship IDE</a> by Chuanqi
+          Sun, MIT Media Lab. Source and issues:
+          <a href="https://github.com/AbinavNithya/contrail" target="_blank" rel="noopener">github.com/AbinavNithya/contrail</a>.
+        </p>
+      </section>
+    </main>
+
+    <script type="module" src="/src/faq.ts"></script>
+  </body>
+</html>

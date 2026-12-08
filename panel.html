@@ -63,7 +63,7 @@
           <p class="hint" id="dials-hint">Double-click and hold the knob, or press + dial, to steer what comes next.</p>
         </details>
         <details class="block" id="keys-block">
-          <summary><h2>keys</h2><small>?</small></summary>
+          <summary><h2>keys</h2><a href="faq.html#keys">faq</a></summary>
           <dl class="keys">
             <dt><kbd>Tab</kbd></dt>
             <dd>take the whole suggestion, or ask for one</dd>
@@ -77,6 +77,10 @@
             <dd>suggest here, even mid-paragraph</dd>
             <dt><kbd>Alt</kbd><kbd>P</kbd></dt>
             <dd>pin the selection</dd>
+            <dt><kbd>Alt</kbd><kbd>R</kbd></dt>
+            <dd>rewrite the selection, about as long</dd>
+            <dt><kbd>Alt</kbd><kbd>S</kbd></dt>
+            <dd>summarise the selection to a quarter</dd>
             <dt><kbd>Esc</kbd></dt>
             <dd>dismiss</dd>
           </dl>
@@ -87,56 +91,108 @@
     <svg id="fan" aria-hidden="true" hidden></svg>
     <div id="cursor" aria-hidden="true"><i class="v"></i><i class="h"></i></div>
 
+    <div id="hints" aria-label="shortcuts" hidden></div>
     <footer id="tray">
       <button id="mode-toggle" type="button" aria-pressed="false" aria-label="flight mode">mode<b>sim</b></button>
       <output id="status" aria-live="off"></output>
       <button id="sound-toggle" type="button" aria-pressed="true" aria-label="sound">♪<b>on</b></button>
       <button id="save-button" type="button" aria-label="download the draft as markdown">save</button>
       <button id="settings-button" type="button" aria-label="settings">set</button>
+      <button id="help-button" type="button" aria-label="how Contrail works" title="how Contrail works">?</button>
       <button id="expand-button" type="button" aria-label="open in a tab">tab</button>
     </footer>
 
-    <dialog id="launch" aria-labelledby="launch-title" closedby="any">
+    <dialog id="settings" aria-labelledby="settings-title" closedby="any">
       <form method="dialog" autocomplete="off">
-        <h2 id="launch-title">launch</h2>
-        <p class="note">
-          Lift off from the simulator: run a language model on this computer's graphics card. Your draft and your context never leave the browser.
-        </p>
-        <fieldset class="engines">
-          <legend>engine</legend>
-          <label><input type="radio" name="engine" value="webllm" checked /> WebLLM <small>open models on your GPU</small></label>
-          <label><input type="radio" name="engine" value="builtin" /> Chrome built-in <small id="builtin-note">Gemini Nano</small></label>
-        </fieldset>
-        <label class="field">model <select name="model"></select></label>
-        <p class="note" id="gpu-note">checking the GPU…</p>
-        <label class="field stacked"
-          >voice
+        <header class="dialog-head">
+          <h2 id="settings-title">settings</h2>
+          <a href="faq.html" target="_blank" rel="noopener">how Contrail works</a>
+        </header>
+
+        <section>
+          <h3>1 · engine <small>where the words ahead come from</small></h3>
+          <div class="choices" role="radiogroup" aria-label="engine">
+            <label class="choice"><input type="radio" name="engine" value="sim" /><b>simulator</b><small>No model. Stitches your sources together so you can learn the controls.</small></label>
+            <label class="choice"><input type="radio" name="engine" value="webllm" /><b>WebLLM</b><small>Open models on your graphics card, inside the browser.</small></label>
+            <label class="choice"><input type="radio" name="engine" value="builtin" /><b>Chrome built-in</b><small id="builtin-note">Gemini Nano, downloaded by Chrome itself.</small></label>
+            <label class="choice"><input type="radio" name="engine" value="ollama" /><b>Ollama</b><small>Bigger models in a separate app on this computer. Works in Brave too.</small></label>
+          </div>
+          <div class="engine-panel" data-engine="sim">
+            <p class="note">The simulator writes plausible nonsense from your sources. Pick a real engine when you are ready.</p>
+          </div>
+          <div class="engine-panel" data-engine="webllm">
+            <p class="note" id="gpu-note">checking the graphics card…</p>
+            <div class="models" id="webllm-models" role="radiogroup" aria-label="WebLLM model"></div>
+          </div>
+          <div class="engine-panel" data-engine="builtin">
+            <p class="note" id="builtin-detail">checking Chrome's model…</p>
+          </div>
+          <div class="engine-panel" data-engine="ollama">
+            <div class="field">
+              <span>address</span>
+              <span class="inline">
+                <input name="ollamaUrl" type="text" spellcheck="false" aria-label="Ollama address" />
+                <button type="button" id="ollama-check">check</button>
+              </span>
+            </div>
+            <p class="note" id="ollama-note">looking for Ollama…</p>
+            <div class="models" id="ollama-models" role="radiogroup" aria-label="Ollama model"></div>
+            <label class="field"
+              >window
+              <select name="ollamaContext">
+                <option value="4096">4k tokens · about 3,000 words</option>
+                <option value="8192">8k tokens · about 6,000 words</option>
+                <option value="16384">16k tokens · about 12,000 words</option>
+                <option value="32768">32k tokens · about 24,000 words</option>
+              </select>
+            </label>
+            <p class="hint">How much of your draft and sources the model reads for each suggestion. Bigger means more context, more memory, and a longer wait the first time.</p>
+          </div>
+        </section>
+
+        <section>
+          <h3>2 · writing <small>how and when it writes ahead</small></h3>
+          <div class="field">
+            <span>ahead</span>
+            <span class="inline">
+              <input name="aheadLow" type="number" min="1" max="200" aria-label="at least" />
+              <span>to</span>
+              <input name="aheadHigh" type="number" min="1" max="200" aria-label="at most" />
+              <select name="aheadUnit" aria-label="unit">
+                <option value="words">words</option>
+                <option value="sentences">sentences</option>
+              </select>
+            </span>
+          </div>
+          <p class="hint" id="ahead-hint">Each suggestion stops at the first sentence end inside this range.</p>
+          <label class="field">pause <input name="delay" type="range" min="200" max="2000" step="50" /><output name="delayOut"></output></label>
+          <p class="hint">How long you stop typing before it starts writing. Longer is calmer; shorter feels quicker but works the computer harder.</p>
+          <label class="check"><input name="anywhere" type="checkbox" /> suggest mid-paragraph too, not only at the end of one</label>
+          <label class="check"><input name="hints" type="checkbox" /> show shortcut hints above the status bar</label>
+        </section>
+
+        <section>
+          <h3>3 · your voice <small>so it sounds like you</small></h3>
           <textarea
             name="voice"
             rows="5"
+            aria-label="voice samples"
             placeholder="Paste a few paragraphs you've written yourself. Suggestions copy their rhythm, vocabulary and quirks."
           ></textarea>
-        </label>
-        <label class="field">group <input name="followTitle" type="text" spellcheck="false" /></label>
-        <div class="field ahead">
-          <span>ahead</span>
-          <span class="range-row">
-            <input name="aheadLow" type="number" min="1" max="200" aria-label="at least" />
-            <span>to</span>
-            <input name="aheadHigh" type="number" min="1" max="200" aria-label="at most" />
-            <select name="aheadUnit" aria-label="unit">
-              <option value="words">words</option>
-              <option value="sentences">sentences</option>
-            </select>
-          </span>
-        </div>
-        <label class="field">pause <input name="delay" type="range" min="200" max="2000" step="50" /><output name="delayOut"></output></label>
-        <label class="check"><input name="anywhere" type="checkbox" /> suggest mid-paragraph too, not only at the end of one</label>
-        <p class="actions">
-          <button type="button" value="cancel" data-close>abort</button>
-          <button value="sim">save · stay in sim</button>
-          <button value="launch" class="primary">launch</button>
-        </p>
+        </section>
+
+        <section>
+          <h3>4 · context <small>the tabs it reads</small></h3>
+          <label class="field">group <input name="followTitle" type="text" spellcheck="false" /></label>
+          <p class="hint">Contrail reads every tab in the Chrome tab group with this name. You can also pick any group from the context rail.</p>
+        </section>
+
+        <footer class="actions">
+          <button type="button" id="reset-settings">reset to defaults</button>
+          <span class="spacer"></span>
+          <button type="button" data-close>cancel</button>
+          <button value="save" class="primary" id="save-settings">save</button>
+        </footer>
       </form>
     </dialog>
 
