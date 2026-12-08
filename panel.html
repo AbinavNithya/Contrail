@@ -114,7 +114,18 @@
           ></textarea>
         </label>
         <label class="field">group <input name="followTitle" type="text" spellcheck="false" /></label>
-        <label class="field">ahead <input name="lookahead" type="range" min="8" max="80" step="4" /><output name="lookaheadOut"></output></label>
+        <div class="field ahead">
+          <span>ahead</span>
+          <span class="range-row">
+            <input name="aheadLow" type="number" min="1" max="200" aria-label="at least" />
+            <span>to</span>
+            <input name="aheadHigh" type="number" min="1" max="200" aria-label="at most" />
+            <select name="aheadUnit" aria-label="unit">
+              <option value="words">words</option>
+              <option value="sentences">sentences</option>
+            </select>
+          </span>
+        </div>
         <label class="field">pause <input name="delay" type="range" min="200" max="2000" step="50" /><output name="delayOut"></output></label>
         <label class="check"><input name="anywhere" type="checkbox" /> suggest mid-paragraph too, not only at the end of one</label>
         <p class="actions">

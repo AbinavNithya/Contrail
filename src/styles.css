@@ -953,6 +953,26 @@ dialog {
   .check {
     color: var(--ink-2);
   }
+  .range-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    grid-column: 2 / -1;
+    input {
+      width: 7ch;
+    }
+  }
+  input[type="number"] {
+    min-width: 0;
+    padding: 2px 4px;
+    border: var(--hair) solid var(--ink-3);
+    background: var(--bg);
+    color: var(--ink);
+    &:focus {
+      border-color: var(--hot);
+      outline: none;
+    }
+  }
   .presets {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(22ch, 1fr));

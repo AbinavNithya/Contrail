@@ -4,8 +4,6 @@ export type GenerateRequest = {
   user: string
   temperature: number
   maxTokens: number
-  /** How many words were asked for; the stream is cut one word past it. */
-  words?: number
 }
 
 export type LoadProgress = { fraction: number; text: string }

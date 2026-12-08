@@ -12,14 +12,15 @@ export function openLaunch(dialog: HTMLDialogElement, settings: Settings): Promi
   const model = field<HTMLSelectElement>("model")
   const voice = field<HTMLTextAreaElement>("voice")
   const followTitle = field<HTMLInputElement>("followTitle")
-  const lookahead = field<HTMLInputElement>("lookahead")
+  const aheadLow = field<HTMLInputElement>("aheadLow")
+  const aheadHigh = field<HTMLInputElement>("aheadHigh")
+  const aheadUnit = field<HTMLSelectElement>("aheadUnit")
   const delay = field<HTMLInputElement>("delay")
   const anywhere = field<HTMLInputElement>("anywhere")
   const engines = [...form.querySelectorAll<HTMLInputElement>('input[name="engine"]')]
   const gpuNote = dialog.querySelector<HTMLElement>("#gpu-note")!
   const builtinNote = dialog.querySelector<HTMLElement>("#builtin-note")!
   const showRanges = () => {
-    field<HTMLOutputElement>("lookaheadOut").value = `${lookahead.value} words`
     field<HTMLOutputElement>("delayOut").value = `${(Number(delay.value) / 1000).toFixed(2)} s`
   }
 
@@ -33,12 +34,28 @@ export function openLaunch(dialog: HTMLDialogElement, settings: Settings): Promi
   model.value = settings.model
   voice.value = settings.voice
   followTitle.value = settings.followTitle
-  lookahead.value = String(settings.lookahead)
+  // The range follows the unit: words and sentences each keep their own.
+  const ranges = { words: [settings.aheadMin, settings.aheadMax], sentences: [settings.sentencesMin, settings.sentencesMax] }
+  const showRange = () => {
+    const [low, high] = ranges[aheadUnit.value as "words" | "sentences"]
+    const isWords = aheadUnit.value === "words"
+    aheadLow.value = String(low)
+    aheadHigh.value = String(high)
+    aheadLow.max = aheadHigh.max = isWords ? "200" : "8"
+  }
+  const keepRange = () => {
+    const low = Math.max(1, Number(aheadLow.value) || 1)
+    ranges[aheadUnit.value as "words" | "sentences"] = [low, Math.max(low, Number(aheadHigh.value) || low)]
+  }
+  aheadUnit.value = settings.aheadUnit
+  showRange()
+  aheadLow.oninput = aheadHigh.oninput = keepRange
+  aheadUnit.onchange = showRange
   delay.value = String(settings.delay)
   anywhere.checked = settings.anywhere
   for (const radio of engines) radio.checked = radio.value === settings.engine
   showRanges()
-  lookahead.oninput = delay.oninput = showRanges
+  delay.oninput = showRanges
   const syncEngine = () => (model.disabled = engines.find((radio) => radio.checked)?.value !== "webllm")
   for (const radio of engines) radio.onchange = syncEngine
   syncEngine()
@@ -63,7 +80,11 @@ export function openLaunch(dialog: HTMLDialogElement, settings: Settings): Promi
           model: model.value || settings.model,
           voice: voice.value,
           followTitle: followTitle.value.trim() || "context",
-          lookahead: Number(lookahead.value),
+          aheadUnit: aheadUnit.value as Settings["aheadUnit"],
+          aheadMin: ranges.words[0],
+          aheadMax: ranges.words[1],
+          sentencesMin: ranges.sentences[0],
+          sentencesMax: ranges.sentences[1],
           delay: Number(delay.value),
           anywhere: anywhere.checked,
         }

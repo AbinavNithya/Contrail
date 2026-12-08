@@ -2,6 +2,13 @@ import { wordCount } from "../context/words.ts"
 import { createCleaner } from "../llm/cleanup.ts"
 import type { Engine, GenerateRequest } from "../llm/types.ts"
 import type { Settings } from "../shared/store.ts"
+import { cutPoint, maxWords, type Length } from "./length.ts"
+
+/** What the words ahead are for: carrying on from the caret, or replacing a span of the draft. */
+export type Task = "continue" | "rewrite" | "summarise"
+
+/** One request's brief: the task, how long to write, and the text being replaced, if any. */
+export type Job = { task: Task; length: Length; replacing?: string }
 
 export type SuggestState = {
   /** The words ahead, as text. */
@@ -15,6 +22,9 @@ export type SuggestState = {
   rewindFrom?: number
   marking: boolean
   generating: boolean
+  task: Task
+  /** About how many words the current job asks for at most, for the knob's buffer ring. */
+  expected: number
   /** Tokens per second of the last stream. */
   rate: number
   /** When the current stream started (performance.now()), or 0 when none runs. */
@@ -26,8 +36,10 @@ type Deps = {
   draft: HTMLTextAreaElement
   /** Undefined while a model loads. */
   engine(): Engine | undefined
-  request(prefix: string, suffix: string, words: number, variation: number): GenerateRequest
+  request(prefix: string, suffix: string, job: Job, variation: number): GenerateRequest
   settings(): Settings
+  /** The "pace" dial: how much longer or shorter than set the words ahead should run. */
+  lengthScale(): number
   onChange(): void
   onError(message: string): void
   onTake(words: number): void
@@ -37,22 +49,32 @@ type Deps = {
 
 const tokensOf = (text: string) => text.match(/\s*\S+/g) ?? []
 
+/** A rewrite stays within this factor of the replaced span's length, either way. */
+const REWRITE_SPREAD = 1.15
+/** A summary is this share of the summarised words. */
+const SUMMARY_SHARE = { min: 0.2, max: 0.25 }
+/** Fewer words than this and a summary would not be shorter in any useful way. */
+export const MIN_SUMMARY_WORDS = 12
+
 /**
  * Keeps words written ahead of the caret. A pause starts a stream; typing that matches the words ahead eats into them,
  * any other edit drops them; taking words (by knob, Tab or Alt+→) inserts them and tops the buffer back up, so the
- * model keeps writing as long as you keep taking. Rewinding marks a span of the draft and writes an alternative to it.
+ * model keeps writing as long as you keep taking. Rewinding, or rewriting or summarising a selection, marks a span of
+ * the draft and writes a replacement for it, sized to the span.
  */
 export function createSuggest(deps: Deps) {
   const { draft } = deps
   let ghost = ""
   let anchor = -1
   let rewindFrom: number | undefined
+  let task: Task = "continue"
   /** A span marked by dragging the knob back, shown struck through until the drag ends. */
   let marked: number | undefined
   let taken = 0
   let generating = false
   let rate = 0
   let since = 0
+  let expected = 0
   let run: { id: number; controller: AbortController } | undefined
   let runs = 0
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -131,13 +153,15 @@ export function createSuggest(deps: Deps) {
     timer = setTimeout(() => start(force), force ? 0 : deps.settings().delay)
   }
 
+  function isParagraphEnd(caret: number) {
+    const text = draft.value
+    return caret === text.length || text[caret] === "\n"
+  }
+
   function canSuggestHere() {
     if (document.activeElement !== draft || draft.selectionStart !== draft.selectionEnd) return false
-    const text = draft.value
-    const caret = draft.selectionStart
-    if (!text.trim()) return false
-    const isParagraphEnd = caret === text.length || text[caret] === "\n"
-    return isParagraphEnd || deps.settings().anywhere
+    if (!draft.value.trim()) return false
+    return isParagraphEnd(draft.selectionStart) || deps.settings().anywhere
   }
 
   /** Writes ahead from the caret (or from a rewound span). `force` ignores where the caret is. */
@@ -145,7 +169,10 @@ export function createSuggest(deps: Deps) {
     if (!deps.engine() || draft.selectionStart !== draft.selectionEnd) return
     if (!force && !canSuggestHere()) return
     stop()
-    if (anchor !== draft.selectionStart) rewindFrom = undefined
+    if (anchor !== draft.selectionStart) {
+      rewindFrom = undefined
+      task = "continue"
+    }
     anchor = draft.selectionStart
     ghost = ""
     taken = 0
@@ -155,6 +182,35 @@ export function createSuggest(deps: Deps) {
     generate("fresh")
   }
 
+  /** The brief for the next stream: continuation ranges come from settings, replacements are sized to their span. */
+  function jobFor(kind: "fresh" | "topup"): Job {
+    const settings = deps.settings()
+    const replacing = rewindFrom !== undefined && rewindFrom < anchor ? draft.value.slice(rewindFrom, anchor) : undefined
+    if (task !== "continue" && replacing && kind === "fresh") {
+      const words = Math.max(1, wordCount(replacing))
+      if (task === "summarise") {
+        const min = Math.max(3, Math.round(words * SUMMARY_SHARE.min))
+        const max = Math.max(min + 1, Math.round(words * SUMMARY_SHARE.max))
+        return { task, replacing, length: { unit: "words", min, max, prefer: "sentence", overflow: Math.ceil(max * 0.3) } }
+      }
+      const min = Math.max(1, Math.floor(words / REWRITE_SPREAD))
+      const max = Math.max(min, Math.ceil(words * REWRITE_SPREAD))
+      // A span that ended a sentence gets a rewrite that ends one; a fragment gets about as many words.
+      const endsSentence = /[.!?…]["”’)\]]*\s*$/.test(replacing)
+      return endsSentence
+        ? { task, replacing, length: { unit: "words", min, max, prefer: "sentence", overflow: 0 } }
+        : { task, replacing, length: { unit: "words", min: words, max, prefer: "count", overflow: 0 } }
+    }
+    const scale = deps.lengthScale()
+    if (settings.aheadUnit === "sentences") {
+      const max = Math.max(1, Math.round(settings.sentencesMax * scale))
+      return { task: "continue", length: { unit: "sentences", min: Math.min(max, settings.sentencesMin), max, prefer: "sentence", overflow: 0 } }
+    }
+    const min = Math.max(3, Math.round(settings.aheadMin * scale))
+    const max = Math.max(min, Math.round(settings.aheadMax * scale))
+    return { task: "continue", length: { unit: "words", min, max, prefer: "sentence", overflow: 0 } }
+  }
+
   function generate(kind: "fresh" | "topup") {
     const engine = deps.engine()
     if (!engine) return
@@ -162,10 +218,9 @@ export function createSuggest(deps: Deps) {
     const from = rewindFrom ?? anchor
     const prefix = text.slice(0, from) + (kind === "topup" ? ghost : "")
     const suffix = text.slice(anchor)
-    const target = deps.settings().lookahead
-    const want = Math.max(8, target - (kind === "topup" ? wordCount(ghost) : 0))
-    const request = deps.request(prefix, suffix, want, kind === "fresh" ? takes.index : 0)
-    const limit = (request.words ?? want) + (kind === "topup" ? wordCount(ghost) : 0)
+    const job = jobFor(kind)
+    const request = deps.request(prefix, suffix, job, kind === "fresh" ? takes.index : 0)
+    expected = maxWords(job.length) + (kind === "topup" ? wordCount(ghost) : 0)
     const controller = new AbortController()
     const id = ++runs
     run = { id, controller }
@@ -176,27 +231,39 @@ export function createSuggest(deps: Deps) {
     void (async () => {
       const cleaner = createCleaner(prefix)
       const startedAt = performance.now()
+      // What this stream wrote. Taking words eats the ghost from the front, so cuts trim its end by this stream's excess.
+      let written = ""
       let deltas = 0
-      let isCut = false
+      let isStopped = false
+      const trimTo = (keep: number) => {
+        const excess = written.length - keep
+        if (excess > 0) ghost = ghost.slice(0, Math.max(0, ghost.length - excess))
+        written = written.slice(0, keep)
+      }
       try {
         for await (const delta of engine.stream(request, controller.signal)) {
           if (run?.id !== id) return
           deltas++
           const fresh = cleaner.push(delta)
           if (fresh) {
+            written += fresh
             ghost += fresh
+            const cut = cutPoint(written, job.length, false)
+            if (cut.done) {
+              trimTo(cut.keep)
+              isStopped = true
+            }
             deps.onChange()
           }
-          if (cleaner.done) break
-          // One word past the limit means every word before it is whole: keep those, stop the model.
-          if (wordCount(ghost) > limit) {
-            isCut = true
-            break
-          }
+          if (isStopped || cleaner.done) break
         }
         if (run?.id !== id) return
-        if (isCut) ghost = keepWholeTokens(ghost, limit)
-        else ghost += cleaner.flush()
+        if (!isStopped) {
+          const rest = cleaner.flush()
+          written += rest
+          ghost += rest
+          trimTo(cutPoint(written, job.length, true).keep)
+        }
         rate = deltas / Math.max(0.05, (performance.now() - startedAt) / 1000)
         if (kind === "fresh" && !ghost.trim() && !controller.signal.aborted) deps.onEmpty(cleaner.raw)
       } catch (error) {
@@ -213,11 +280,6 @@ export function createSuggest(deps: Deps) {
     })()
   }
 
-  /** The first `count` tokens of `text` exactly as written, keeping the text's own spacing. */
-  function keepWholeTokens(text: string, count: number) {
-    return tokensOf(text).slice(0, count).join("")
-  }
-
   function stop() {
     run?.controller.abort()
     run = undefined
@@ -232,6 +294,7 @@ export function createSuggest(deps: Deps) {
     rewindFrom = undefined
     marked = undefined
     anchor = -1
+    task = "continue"
   }
 
   function clear() {
@@ -263,16 +326,43 @@ export function createSuggest(deps: Deps) {
     ghost = ghost.slice(words.length)
     anchor = from + words.length
     draft.setSelectionRange(anchor, anchor)
+    const wasReplacing = task !== "continue"
     rewindFrom = undefined
     marked = undefined
+    task = "continue"
     taken = 0
     takes = { key: keyHere(), list: [], index: 0 }
     if (!ghost.trim()) ghost = generating ? ghost : ""
-    const low = Math.max(6, Math.round(deps.settings().lookahead / 3))
-    if (!generating && wordCount(ghost) < low) generate("topup")
+    // Keep writing ahead while words are taken, but only where a suggestion would start on its own, and never past a
+    // rewrite or a summary: those end where the replaced text ended.
+    const settings = deps.settings()
+    const low = settings.aheadUnit === "sentences" ? 10 : Math.max(6, Math.round(settings.aheadMin / 2))
+    const canTopUp = !wasReplacing && (isParagraphEnd(anchor) || settings.anywhere)
+    if (!generating && canTopUp && wordCount(ghost) < low) generate("topup")
     deps.onTake(n)
     deps.onChange()
     return true
+  }
+
+  /** Marks the span `from`..`to` and writes a replacement for it: a rewrite of about the same length, or a summary. */
+  function replace(nextTask: Exclude<Task, "continue">, from: number, to: number) {
+    if (!deps.engine() || from >= to) return
+    stop()
+    isAccepting = true
+    try {
+      draft.focus()
+      draft.setSelectionRange(to, to)
+    } finally {
+      isAccepting = false
+    }
+    anchor = to
+    rewindFrom = from
+    task = nextTask
+    marked = undefined
+    ghost = ""
+    taken = 0
+    takes = { key: keyHere(), list: [], index: 0 }
+    generate("fresh")
   }
 
   /** Alt+←: mark one more word before the caret; after a short pause the model rewrites from there. */
@@ -287,6 +377,7 @@ export function createSuggest(deps: Deps) {
     taken = 0
     rewindFrom = from - match[0].length
     marked = rewindFrom
+    task = "rewrite"
     deps.onChange()
     timer = setTimeout(() => {
       marked = undefined
@@ -318,7 +409,7 @@ export function createSuggest(deps: Deps) {
     deps.onChange()
   }
 
-  /** A fresh take from the same spot. */
+  /** A fresh take from the same spot, for the same task. */
   function another() {
     if (!deps.engine()) return
     stop()
@@ -333,7 +424,7 @@ export function createSuggest(deps: Deps) {
 
   function keyHere() {
     const from = rewindFrom ?? (anchor >= 0 ? anchor : draft.selectionStart)
-    return `${from}:${anchor}:${draft.value.slice(Math.max(0, from - 160), from)}`
+    return `${task}:${from}:${anchor}:${draft.value.slice(Math.max(0, from - 160), from)}`
   }
 
   return {
@@ -348,6 +439,8 @@ export function createSuggest(deps: Deps) {
         rewindFrom: marked ?? rewindFrom,
         marking: marked !== undefined,
         generating,
+        task,
+        expected: expected || maxWords(jobFor("fresh").length),
         rate,
         since,
         take: { index: takes.index, count: Math.max(takes.list.length, takes.index + 1) },
@@ -359,6 +452,8 @@ export function createSuggest(deps: Deps) {
     another,
     cycle,
     clear,
+    /** Rewrites the selected span (about as long as it is), or summarises it (to about a fifth to a quarter). */
+    replace,
     /** While dragging forward: how many words the knob is over. */
     preview(count: number) {
       const next = Math.max(0, Math.min(count, readyCount()))
@@ -375,15 +470,8 @@ export function createSuggest(deps: Deps) {
     },
     /** Rewrites the draft from `offset` up to the caret: the span stays struck through until words are taken to replace it. */
     rewindTo(offset: number) {
-      if (!deps.engine()) return
-      stop()
-      if (anchor < 0) anchor = draft.selectionStart
-      rewindFrom = offset
-      marked = undefined
-      ghost = ""
-      taken = 0
-      takes = { key: keyHere(), list: [], index: 0 }
-      generate("fresh")
+      const caret = anchor >= 0 ? anchor : draft.selectionStart
+      replace("rewrite", offset, caret)
     },
     /** Something that shapes the words ahead changed (a dial, a pin): write the current take again with it. */
     refresh() {

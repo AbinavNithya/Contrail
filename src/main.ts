@@ -4,7 +4,7 @@ import { createLibrary } from "./context/library.ts"
 import { queryOf, type Focus, type Hit } from "./context/search.ts"
 import { lastSentence, lastWords, wordCount } from "./context/words.ts"
 import { createKnob } from "./editor/knob.ts"
-import { createSuggest } from "./editor/suggest.ts"
+import { createSuggest, type Job } from "./editor/suggest.ts"
 import { createSurface } from "./editor/surface.ts"
 import { createRail } from "./focus/rail.ts"
 import { createBuiltinEngine } from "./llm/builtin.ts"
@@ -97,6 +97,7 @@ const suggest = createSuggest({
   engine: () => engine,
   request: buildRequest,
   settings: () => settings,
+  lengthScale: () => samplingOf(dials.dials).length,
   onChange: requestRender,
   onError(message) {
     console.error("generation failed:", message)
@@ -139,7 +140,7 @@ const dials = createDials($<HTMLOListElement>("#dials"), (next, isSettled) => {
 })
 
 /** Builds what the model is told for the words ahead of `prefix`: your voice, the passages your paragraph pulls in, pins, dials. */
-function buildRequest(prefix: string, suffix: string, words: number, variation: number): GenerateRequest {
+function buildRequest(prefix: string, suffix: string, job: Job, variation: number): GenerateRequest {
   const pinnedPassages = pins.filter((pin) => pin.kind === "passage")
   const pinnedChars = pinnedPassages.reduce((sum, pin) => sum + pin.text.length, 0)
   const passageBudget = (engine?.kind === "builtin" ? 1600 : 3200) - pinnedChars
@@ -156,7 +157,7 @@ function buildRequest(prefix: string, suffix: string, words: number, variation: 
     ],
     pins: pins.filter((pin) => pin.kind !== "passage").map((pin) => (pin.kind === "quote" && pin.source ? `"${pin.text}" (${pin.source})` : pin.text)),
     directions: directionsOf(dials.dials),
-    words: Math.max(6, Math.round(words * sampling.length)),
+    job,
     temperature: Math.min(1.4, sampling.temperature + Math.min(variation, 4) * 0.08),
     // Gemini Nano re-reads the whole prompt each time and has a small window: about half the context keeps it quick.
     scale: engine?.kind === "builtin" ? 0.5 : 1,
@@ -220,7 +221,7 @@ function render() {
   if (isActive) {
     knob.rest()
     knobElement.toggleAttribute("data-generating", state.generating)
-    knobElement.style.setProperty("--buffer", String(Math.min(1, state.tokens.length / settings.lookahead)))
+    knobElement.style.setProperty("--buffer", String(Math.min(1, state.tokens.length / Math.max(1, state.expected))))
   }
   const isErrorFresh = lastError !== undefined && Date.now() - lastError.at < 10_000
   const isEmptyFresh = lastEmpty !== undefined && Date.now() - lastEmpty.at < 8_000
