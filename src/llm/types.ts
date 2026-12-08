@@ -13,7 +13,7 @@ export type LoadProgress = { fraction: number; text: string }
  * as an async iterable and stops when `signal` aborts.
  */
 export type Engine = {
-  readonly kind: "sim" | "webllm" | "builtin"
+  readonly kind: "sim" | "webllm" | "builtin" | "ollama"
   readonly label: string
   load(onProgress: (progress: LoadProgress) => void): Promise<void>
   stream(request: GenerateRequest, signal: AbortSignal): AsyncIterable<string>

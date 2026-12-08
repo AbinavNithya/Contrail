@@ -10,6 +10,7 @@ import { createRail } from "./focus/rail.ts"
 import { createBuiltinEngine } from "./llm/builtin.ts"
 import { gpuInfo } from "./llm/gpu.ts"
 import { modelId, shortName } from "./llm/models.ts"
+import { createOllamaEngine, ollamaScale } from "./llm/ollama.ts"
 import { buildPrompt } from "./llm/prompt.ts"
 import { createSimEngine } from "./llm/simulated.ts"
 import type { Engine, GenerateRequest } from "./llm/types.ts"
@@ -141,17 +142,32 @@ const dials = createDials($<HTMLOListElement>("#dials"), (next, isSettled) => {
 })
 
 /** Builds what the model is told for the words ahead of `prefix`: your voice, the passages your paragraph pulls in, pins, dials. */
+/** How much context each engine gets, and how the prompt is laid out for it. */
+function profile() {
+  if (engine?.kind === "ollama") {
+    const scale = ollamaScale(settings.ollamaContext)
+    return { scale, layout: "cached" as const, focusChars: 1600 * Math.min(scale, 2), backgroundChars: 5100 * scale }
+  }
+  // Gemini Nano re-reads the whole prompt each time and has a small window: about half the context keeps it quick.
+  if (engine?.kind === "builtin") return { scale: 0.5, layout: "compact" as const, focusChars: 1600, backgroundChars: 0 }
+  return { scale: 1, layout: "compact" as const, focusChars: 3200, backgroundChars: 0 }
+}
+
+/** Builds what the model is told for the words ahead of `prefix`: your voice, the passages your paragraph pulls in, pins, dials. */
 function buildRequest(prefix: string, suffix: string, job: Job, variation: number): GenerateRequest {
+  const { scale, layout, focusChars, backgroundChars } = profile()
   const pinnedPassages = pins.filter((pin) => pin.kind === "passage")
   const pinnedChars = pinnedPassages.reduce((sum, pin) => sum + pin.text.length, 0)
-  const passageBudget = (engine?.kind === "builtin" ? 1600 : 3200) - pinnedChars
-  const focus = focusFor(prefix, Math.max(600, passageBudget), new Set(pinnedPassages.map((pin) => pin.text)))
+  const background = backgroundChars ? backgroundFor(prefix, backgroundChars) : []
+  const exclude = new Set([...pinnedPassages.map((pin) => pin.text), ...background.map((passage) => passage.text)])
+  const focus = focusFor(prefix, Math.max(600, focusChars - pinnedChars), exclude)
   showFocus(focus)
   const sampling = samplingOf(dials.dials)
   return buildPrompt({
     prefix,
     suffix,
     voice: settings.voice,
+    background,
     passages: [
       ...pinnedPassages.map((pin) => ({ title: pin.source ?? "pinned", text: pin.text })),
       ...focus.hits.map((hit) => ({ title: hit.passage.title, text: hit.passage.text })),
@@ -160,9 +176,29 @@ function buildRequest(prefix: string, suffix: string, job: Job, variation: numbe
     directions: directionsOf(dials.dials),
     job,
     temperature: Math.min(1.4, sampling.temperature + Math.min(variation, 4) * 0.08),
-    // Gemini Nano re-reads the whole prompt each time and has a small window: about half the context keeps it quick.
-    scale: engine?.kind === "builtin" ? 0.5 : 1,
+    scale,
+    layout,
   })
+}
+
+let backgroundCache: { key: string; passages: { title: string; text: string }[] } | undefined
+/**
+ * Passages for the draft as a whole, for engines with room for them. Chosen again only when the sources, the pins or
+ * the draft (by a couple of hundred words) change, and kept in document order, so this part of the prompt stays the
+ * same from one pause to the next and Ollama does not have to read it again.
+ */
+function backgroundFor(prefix: string, chars: number) {
+  const index = library.index
+  const key = `${index.size}:${library.totalWords()}:${pins.map((pin) => pin.id).join(",")}:${Math.floor(wordCount(prefix) / 200)}:${chars}`
+  if (backgroundCache?.key === key) return backgroundCache.passages
+  const query = queryOf([[lastWords(prefix, 1500), 1], ...pins.filter((pin) => pin.kind !== "passage").map((pin): [string, number] => [pin.text, 0.6])])
+  const hits = query.size && index.size ? index.focus(query, { budget: chars, perSource: 6, limit: 40 }).hits : []
+  const passages = hits
+    .map((hit) => hit.passage)
+    .sort((a, b) => a.id - b.id)
+    .map((passage) => ({ title: passage.title, text: passage.text }))
+  backgroundCache = { key, passages }
+  return passages
 }
 
 function focusFor(prefix: string, budget: number, exclude?: Set<string>): Focus {
@@ -276,6 +312,10 @@ async function applyMode() {
   if (settings.engine === "builtin") {
     next = createBuiltinEngine()
     label = "Gemini Nano"
+  } else if (settings.engine === "ollama") {
+    if (!settings.ollamaModel) return failFlight("Ollama", "no model is chosen. Open settings, start Ollama and pick one of its models.")
+    next = createOllamaEngine(settings.ollamaUrl, settings.ollamaModel, settings.ollamaContext)
+    label = next.label
   } else {
     const gpu = await gpuInfo()
     if (!gpu.ok) return failFlight(shortName(settings.model), gpu.reason)
@@ -322,6 +362,7 @@ function failFlight(label: string, reason: string) {
 
 /** Turns engine errors into something a writer can act on. */
 function humanize(message: string) {
+  if (/^Ollama/.test(message)) return message.endsWith(".") ? message : `${message}.`
   if (/Failed to fetch|NetworkError|ERR_/i.test(message)) return "the model could not be downloaded (offline, or Hugging Face is blocked on this network)."
   if (/out of memory|OOM|allocate|maxBufferSize|device.*lost/i.test(message)) return "the GPU ran out of memory. Pick a smaller model."
   if (/shader-f16|f16/i.test(message)) return "this GPU lacks 16-bit shaders; Contrail will use a 32-bit build next time."
@@ -340,7 +381,11 @@ async function launchDialog() {
   const result = await openLaunch($<HTMLDialogElement>("#launch"), settings)
   if (result.action === "cancel") return
   const next = { ...result.settings, mode: result.action === "launch" ? "flight" : "sim" } as Settings
-  const engineChanged = next.mode !== before.mode || next.engine !== before.engine || next.model !== before.model
+  const engineChanged =
+    next.mode !== before.mode ||
+    next.engine !== before.engine ||
+    next.model !== before.model ||
+    (next.engine === "ollama" && (next.ollamaModel !== before.ollamaModel || next.ollamaUrl !== before.ollamaUrl || next.ollamaContext !== before.ollamaContext))
   updateSettings(next)
   if (engineChanged || (next.mode === "flight" && !engine)) await applyMode()
   else suggest.refresh()
