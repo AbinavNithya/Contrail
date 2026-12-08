@@ -13,7 +13,7 @@ export default defineConfig({
     modulePreload: false,
     chunkSizeWarningLimit: 8000,
     rollupOptions: {
-      input: { panel: "panel.html", background: "src/background.ts" },
+      input: { panel: "panel.html", faq: "faq.html", background: "src/background.ts" },
       output: {
         entryFileNames: (chunk) => (chunk.name === "background" ? "background.js" : "assets/[name]-[hash].js"),
       },

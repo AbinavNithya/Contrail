@@ -4,8 +4,6 @@ export type GenerateRequest = {
   user: string
   temperature: number
   maxTokens: number
-  /** How many words were asked for; the stream is cut one word past it. */
-  words?: number
 }
 
 export type LoadProgress = { fraction: number; text: string }
@@ -15,7 +13,7 @@ export type LoadProgress = { fraction: number; text: string }
  * as an async iterable and stops when `signal` aborts.
  */
 export type Engine = {
-  readonly kind: "sim" | "webllm" | "builtin"
+  readonly kind: "sim" | "webllm" | "builtin" | "ollama"
   readonly label: string
   load(onProgress: (progress: LoadProgress) => void): Promise<void>
   stream(request: GenerateRequest, signal: AbortSignal): AsyncIterable<string>
